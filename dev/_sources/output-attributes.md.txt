@@ -43,6 +43,9 @@ Indicates fraction (in the range [0,1]) of the roofprint area that is not covere
 ```{option} nodata_r (default name: rf_nodata_r)
 Indicates the radius of the largest circle in the roofprint that is not covered by pointcloud data, in input map units
 ```
+```{option} on_footprint_edge (default name: rf_on_footprint_edge)
+Whether a WallSurface lies on a footprint edge
+```
 ```{option} pc_select (default name: rf_pc_select)
 Indicates why the input pointcloud was selected for reconstruction. Only relevant if multiple input pointclouds were provided
 ```
