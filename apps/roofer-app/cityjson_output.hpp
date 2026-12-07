@@ -29,6 +29,9 @@
 #include "reconstruction_result.hpp"
 #include "config.hpp"
 
+inline const roofer::io::CityJSONGenerator cityjson_generator{
+    "roofer", RF_VERSION, RF_GIT_HASH};
+
 inline auto make_cityjson_writer(roofer::misc::projHelperInterface& projection,
                                  const RooferConfig& cfg,
                                  const roofer::arr3d& translate) {
@@ -163,7 +166,8 @@ inline void stream_completed_buildings(
     auto projection = roofer::misc::createProjHelper();
     auto writer = make_cityjson_writer(*projection, cfg, translate);
     writer->write_metadata(out, &srs, {},
-                           {.include_geographical_extent = false});
+                           {.include_geographical_extent = false,
+                            .generator = cityjson_generator});
   }
 
   while (auto result = completed.next()) {
@@ -205,7 +209,8 @@ inline void write_tile_files(
     ofs.open(jsonl_tile_path);
     if (!cfg.omit_metadata)
       writer->write_metadata(ofs, &srs, building_tile.extent,
-                             {.identifier = std::to_string(building_tile.id)});
+                             {.identifier = std::to_string(building_tile.id),
+                              .generator = cityjson_generator});
   } else {
     if (!cfg.omit_metadata) {
       std::string metadata_json_file =
@@ -214,7 +219,8 @@ inline void write_tile_files(
       fs::create_directories(fs::path(metadata_json_file).parent_path());
       ofs.open(metadata_json_file);
       writer->write_metadata(ofs, &srs, building_tile.extent,
-                             {.identifier = std::to_string(building_tile.id)});
+                             {.identifier = std::to_string(building_tile.id),
+                              .generator = cityjson_generator});
       ofs.close();
     }
   }
