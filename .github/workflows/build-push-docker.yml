@@ -75,6 +75,7 @@ jobs:
           NIX_SYSTEM: ${{ matrix.system }}
         run: |
           nix build ".#checks.${NIX_SYSTEM}.gdal" --no-link --max-jobs 2 --cores 2
+          nix build ".#roofer-rerun" --no-link --max-jobs 2 --cores 2
           nix build ".#dockerImage.${NIX_SYSTEM}.roofer" --out-link image --max-jobs 2 --cores 2
           nix path-info --closure-size --human-readable .#default
           du -hL image
