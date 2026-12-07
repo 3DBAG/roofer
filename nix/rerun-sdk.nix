@@ -7,10 +7,10 @@
 }:
 stdenv.mkDerivation {
   pname = "rerun-sdk";
-  version = "0.27.3";
+  version = "0.45.0";
   src = fetchurl {
-    url = "https://github.com/rerun-io/rerun/releases/download/0.27.3/rerun_cpp_sdk.zip";
-    sha256 = "1aysn1jsl58vxaakv8j9awnnxll06ay4pwczfs8gi63w3w4yj920";
+    url = "https://github.com/rerun-io/rerun/releases/download/0.45.0/rerun_cpp_sdk.zip";
+    sha256 = "0g4p0ky8y7mrdnk5xqal6wq7p8ysgpbrjy8m6vzjkzah92vbsvp6";
   };
   nativeBuildInputs = [
     unzip
