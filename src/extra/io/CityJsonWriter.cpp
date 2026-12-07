@@ -112,12 +112,13 @@ namespace roofer::io {
       // 0
       semantic_objects.push_back(
           nlohmann::json::object({{"type", "GroundSurface"}}));
-      // 1
-      semantic_objects.push_back(nlohmann::json::object(
-          {{"type", "WallSurface"}, {"on_footprint_edge", true}}));
-      // 2
-      semantic_objects.push_back(nlohmann::json::object(
-          {{"type", "WallSurface"}, {"on_footprint_edge", false}}));
+      // 1 for walls on a footprint edge, 2 for other walls.
+      for (bool on_footprint_edge : {true, false}) {
+        auto wall = nlohmann::json::object({{"type", "WallSurface"}});
+        if (!on_footprint_edge_attribute.empty())
+          wall[on_footprint_edge_attribute] = on_footprint_edge;
+        semantic_objects.push_back(std::move(wall));
+      }
 
       std::vector<int> sem_values;
       size_t wallSurface_cntr = semantic_objects.size();

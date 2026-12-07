@@ -247,6 +247,7 @@ struct RooferConfig {
   std::string a_h_ground = "rf_h_ground";
   std::string a_slope = "rf_slope";
   std::string a_azimuth = "rf_azimuth";
+  std::string a_on_footprint_edge = "rf_on_footprint_edge";
   std::string a_extrusion_mode = "rf_extrusion_mode";
   std::string a_pointcloud_unusable = "rf_pointcloud_unusable";
 };
@@ -870,6 +871,10 @@ struct RooferConfigHandler {
         "azimuth",
         DocAttrib(&cfg_.a_azimuth, "The azimuth of a roofpart in degrees"));
     output_attr_.emplace(
+        "on_footprint_edge",
+        DocAttrib(&cfg_.a_on_footprint_edge,
+                  "Whether a WallSurface lies on a footprint edge"));
+    output_attr_.emplace(
         "extrusion_mode",
         DocAttrib(
             &cfg_.a_extrusion_mode,
@@ -926,6 +931,14 @@ struct RooferConfigHandler {
     };
     validate_groups(app_param_groups_);
     validate_groups(param_groups_);
+    const auto& wall_attribute = cfg_.a_on_footprint_edge;
+    if (wall_attribute == "type" || wall_attribute == "parent" ||
+        wall_attribute == "children") {
+      throw std::runtime_error(std::format(
+          "output.attributes.on_footprint_edge cannot use the reserved "
+          "CityJSON semantic member '{}'.",
+          wall_attribute));
+    }
     if (auto error = cfg_.reconstruction.validate()) {
       throw std::runtime_error("Validation error for reconstruction." + *error);
     }

@@ -209,6 +209,38 @@ TEST_CASE(
           "name"));
 }
 
+TEST_CASE("CityJSON wall labels select shared semantic surfaces") {
+  roofer::LinearRing footprint;
+  footprint.insert(footprint.end(),
+                   {{0, 0, 0}, {2, 0, 0}, {2, 2, 0}, {0, 2, 0}});
+  roofer::LinearRing wall;
+  wall.insert(wall.end(), {{0, 0, 0}, {2, 0, 0}, {2, 0, 4}, {0, 0, 4}});
+  roofer::LinearRing interior_wall;
+  interior_wall.insert(interior_wall.end(),
+                       {{0, 1, 0}, {2, 1, 0}, {2, 1, 4}, {0, 1, 4}});
+  roofer::Mesh mesh;
+  mesh.push_polygon(wall, 2);
+  mesh.push_polygon(interior_wall, 3);
+  std::unordered_map<int, roofer::Mesh> geometry{{0, mesh}};
+  auto helper = roofer::misc::createProjHelper();
+  auto writer = roofer::io::createCityJsonWriter(*helper);
+  writer->identifier_attribute = "id";
+  roofer::AttributeMapRow attributes;
+  attributes.insert("id", std::string("test"));
+
+  std::stringstream stream;
+  writer->write_feature(stream, footprint, nullptr, nullptr, &geometry,
+                        attributes);
+  const auto json = nlohmann::json::parse(stream.str());
+  const auto& semantics =
+      json["CityObjects"]["test-0"]["geometry"][0]["semantics"];
+  CHECK(semantics["values"] == nlohmann::json::array({{1, 2}}));
+  const auto& surfaces = semantics["surfaces"];
+  REQUIRE(surfaces.size() == 3);
+  CHECK(surfaces[1]["on_footprint_edge"] == true);
+  CHECK(surfaces[2]["on_footprint_edge"] == false);
+}
+
 TEST_CASE(
     "opt-in polygon snapping repairs source and precision spike fixtures") {
   const auto baseline =

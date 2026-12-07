@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <ostream>
 #include <memory>
+#include <string>
 #include <roofer/common/datastructures.hpp>
 #include <roofer/misc/projHelper.hpp>
 #include <roofer/io/SpatialReferenceSystem.hpp>
@@ -47,6 +48,8 @@ namespace roofer::io {
     std::string CRS_ = "EPSG:7415";
     std::string filepath_;
     std::string identifier_attribute = "";
+    // Custom WallSurface property name. An empty name omits the flag.
+    std::string on_footprint_edge_attribute = "on_footprint_edge";
     size_t written_features_count = 0;
 
     bool prettyPrint_ = false;

@@ -34,6 +34,7 @@ inline auto make_cityjson_writer(roofer::misc::projHelperInterface& projection,
                                  const roofer::arr3d& translate) {
   auto writer = roofer::io::createCityJsonWriter(projection);
   writer->identifier_attribute = cfg.id_attribute;
+  writer->on_footprint_edge_attribute = cfg.a_on_footprint_edge;
   writer->translate_x_ = translate[0];
   writer->translate_y_ = translate[1];
   writer->translate_z_ = translate[2];

@@ -132,6 +132,17 @@ has_underpass = "contains_passage"
   CHECK(arguments.args.empty());
 }
 
+TEST_CASE("wall surface attribute default and reserved names") {
+  RooferConfigHandler handler;
+  CHECK(handler.cfg_.a_on_footprint_edge == "rf_on_footprint_edge");
+  for (const auto* name : {"type", "parent", "children"}) {
+    handler.cfg_.a_on_footprint_edge = name;
+    CHECK_THROWS_WITH(handler.validate(),
+                      Catch::Matchers::ContainsSubstring(
+                          "reserved CityJSON semantic member"));
+  }
+}
+
 TEST_CASE("invalid underpass attribute options fail with actionable errors") {
   for (const auto* value : {"42", "[\"name\", 42]"}) {
     TemporaryConfig file(std::string("[input]\nunderpass-attributes = ") +

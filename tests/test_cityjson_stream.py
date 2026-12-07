@@ -39,6 +39,17 @@ def records(text):
     return [json.loads(line) for line in text.splitlines()]
 
 
+def wall_surfaces(features):
+    return [
+        surface
+        for feature in features
+        for obj in feature["CityObjects"].values()
+        for geometry in obj.get("geometry", [])
+        for surface in geometry.get("semantics", {}).get("surfaces", [])
+        if surface["type"] == "WallSurface"
+    ]
+
+
 def check_cli(roofer, data, work):
     points = data / "ahn5/points.laz"
     footprints = data / "bag/panden.geojson"
@@ -57,6 +68,8 @@ output-directory = "-"
 tiling = true
 tilesize = [30, 30]
 terrain = true
+[output.attributes]
+on_footprint_edge = "op_bag_lijnstuk"
 ''')
 
     def run(*args, success=True):
@@ -115,11 +128,18 @@ terrain = true
                       for path in split.rglob("*.city.jsonl")]
     assert len(split_features) == len(input_ids)
     assert {f["id"] for f in split_features} == input_ids
+    for output_features in (features, split_features):
+        walls = wall_surfaces(output_features)
+        assert walls and all(isinstance(wall.get("op_bag_lijnstuk"), bool) for wall in walls)
+        assert all("rf_on_footprint_edge" not in wall for wall in walls)
 
-    explicit = run("-c", config, "--cj-translate", "0", "0", "0", "--omit-metadata", "-")
+    explicit = run("-c", config, "--cj-translate", "0", "0", "0", "--omit-metadata",
+                   "--attribute-rename", "on_footprint_edge", "-")
     rows = records(explicit.stdout)
     assert all(row["type"] == "CityJSONFeature" for row in rows)
     assert any(v[1] > 2**31 for row in rows for v in row["vertices"])
+    walls = wall_surfaces(rows)
+    assert walls and all(wall == {"type": "WallSurface"} for wall in walls)
     empty = records(run("--filter", "1 = 0", points, footprints, "-").stdout)
     assert len(empty) == 1 and empty[0]["transform"]["translate"] == [0, 0, 0]
     assert not run("-c", config, "--omit-metadata", "--filter", "1 = 0").stdout
