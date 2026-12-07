@@ -23,12 +23,19 @@
 #include <cstddef>
 #include <ostream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <roofer/common/datastructures.hpp>
 #include <roofer/misc/projHelper.hpp>
 #include <roofer/io/SpatialReferenceSystem.hpp>
 
 namespace roofer::io {
+
+  struct CityJSONGenerator {
+    std::string name;
+    std::string version;
+    std::string git_hash;
+  };
 
   struct CityJSONMetadataProperties {
     std::string poc_name;
@@ -41,6 +48,7 @@ namespace roofer::io {
     std::string identifier;
     std::string referenceDate;
     bool include_geographical_extent = true;
+    std::optional<CityJSONGenerator> generator;
   };
 
   struct CityJsonWriterInterface {

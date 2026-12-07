@@ -392,6 +392,13 @@ namespace roofer::io {
           {"translate", {translate_x_, translate_y_, translate_z_}}};
 
       auto metadata = nlohmann::json::object();
+      if (props.generator) {
+        const auto& generator = *props.generator;
+        metadata["generator"] = {{"name", generator.name},
+                                 {"version", generator.version},
+                                 {"gitHash", generator.git_hash}};
+      }
+
       if (props.include_geographical_extent)
         metadata["geographicalExtent"] = compute_geographical_extent(extent);
 

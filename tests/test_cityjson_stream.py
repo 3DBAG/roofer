@@ -78,6 +78,9 @@ on_footprint_edge = "op_bag_lijnstuk"
         assert (result.returncode == 0) == success, result.stderr
         return result
 
+    name, version, revision = run("--version").stdout.strip().split(maxsplit=2)
+    generator = {"name": name, "version": version, "gitHash": revision[1:-1]}
+
     stream = run("-c", config)
     assert "deprecated" in stream.stderr and "[reconstructor]" in stream.stderr
     header, *features = records(stream.stdout)
@@ -85,6 +88,7 @@ on_footprint_edge = "op_bag_lijnstuk"
     assert header["CityObjects"] == {}
     assert "geographicalExtent" not in header["metadata"]
     assert "referenceSystem" in header["metadata"]
+    assert header["metadata"]["generator"] == generator
     assert all(f["type"] == "CityJSONFeature" for f in features)
     by_id = {feature["id"]: feature for feature in features}
     assert len(by_id) == len(features)
@@ -100,6 +104,7 @@ on_footprint_edge = "op_bag_lijnstuk"
     transforms = set()
     for path in files:
         tile_header, *tile_features = records(path.read_text(encoding="utf-8"))
+        assert tile_header["metadata"]["generator"] == generator
         transforms.add(tuple(tile_header["transform"]["translate"]))
         terrain = [f for f in tile_features if f["id"].startswith("terrain-")]
         assert len(terrain) == 1
@@ -123,7 +128,9 @@ on_footprint_edge = "op_bag_lijnstuk"
 
     split = work / "split"
     run("-c", config, "--no-tiling", "--no-terrain", "--split-cjseq", split)
-    assert json.loads((split / "metadata.json").read_text())["type"] == "CityJSON"
+    split_header = json.loads((split / "metadata.json").read_text(encoding="utf-8"))
+    assert split_header["type"] == "CityJSON"
+    assert split_header["metadata"]["generator"] == generator
     split_features = [json.loads(path.read_text(encoding="utf-8"))
                       for path in split.rglob("*.city.jsonl")]
     assert len(split_features) == len(input_ids)
