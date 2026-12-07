@@ -114,10 +114,10 @@ namespace roofer::io {
           nlohmann::json::object({{"type", "GroundSurface"}}));
       // 1
       semantic_objects.push_back(nlohmann::json::object(
-          {{"type", "WallSurface"}, {"on_footprint_edge", true}}));
+          {{"type", "WallSurface"}, {"op_bag_lijnstuk", true}}));
       // 2
       semantic_objects.push_back(nlohmann::json::object(
-          {{"type", "WallSurface"}, {"on_footprint_edge", false}}));
+          {{"type", "WallSurface"}, {"op_bag_lijnstuk", false}}));
 
       std::vector<int> sem_values;
       size_t wallSurface_cntr = semantic_objects.size();
