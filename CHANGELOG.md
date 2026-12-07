@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The CityJSON `WallSurface` flag now defaults to `rf_on_footprint_edge` and can be renamed or omitted via `on_footprint_edge` in `[output.attributes]`.
+- Update the Rerun C++ SDK in the Nix build from 0.27.3 to 0.45.0.
 
 ## [1.1.0-beta.2] - 2026-11-27
 
