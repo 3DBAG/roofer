@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CityJSONSeq headers include Roofer’s name, version, and Git hash in `metadata.generator`.
+
 ### Changed
 
 - The CityJSON `WallSurface` flag now defaults to `rf_on_footprint_edge` and can be renamed or omitted via `on_footprint_edge` in `[output.attributes]`.
