@@ -55,10 +55,15 @@
         system:
         let
           pkgs = pkgsFor.${system};
+          # The overlay's libtiff (without JPEG) is in the build closure of arrow-cpp, and so of
+          # rerun. That makes them miss the binary cache, and Pillow's tests fail when they are
+          # built from source. Neither links libtiff, so take the cached ones from plain nixpkgs.
+          plainPkgs = nixpkgs.legacyPackages.${system};
           roofer = pkgs.callPackage ./nix/package.nix {
             inherit src gitRev;
+            inherit (plainPkgs) rerun;
             val3dity = import ./nix/val3dity-library.nix val3dity.packages.${system}.default;
-            rerun-sdk = pkgs.callPackage ./nix/rerun-sdk.nix { };
+            rerun-sdk = pkgs.callPackage ./nix/rerun-sdk.nix { inherit (plainPkgs) arrow-cpp; };
           };
         in
         {
