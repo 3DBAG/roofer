@@ -159,6 +159,35 @@ on_footprint_edge = "op_bag_lijnstuk"
                    "--cj-translate", "0", "0", "0", success=False)
     assert "64-bit" in overflow.stderr and len(records(overflow.stdout)) == 1
 
+    # Footprints outside the point cloud have no ground elevation, so no geometry can be built.
+    moved = json.loads(footprints.read_text(encoding="utf-8"))
+    for feature in moved["features"]:
+        feature.pop("bbox", None)
+        feature["geometry"]["coordinates"] = [
+            [[x + 1000, y] for x, y in ring] for ring in feature["geometry"]["coordinates"]]
+    outside = work / "outside.geojson"
+    outside.write_text(json.dumps(moved), encoding="utf-8")
+    no_ground = work / "no-ground.toml"
+    no_ground.write_text(f'''[input]
+polygon-source = {json.dumps(str(outside))}
+id-attribute = "identificatie"
+[[input.pointclouds]]
+name = "AHN5"
+source = [{json.dumps(str(points))}]
+force_lod11 = true
+[crop]
+clear-insufficient = false
+[output]
+output-directory = "-"
+''')
+    _, *skipped = records(run("-c", no_ground).stdout)
+    assert {feature["id"] for feature in skipped} == input_ids
+    for feature in skipped:
+        # Only the Building itself: no BuildingPart with geometry.
+        assert list(feature["CityObjects"]) == [feature["id"]]
+        attributes = feature["CityObjects"][feature["id"]]["attributes"]
+        assert attributes["rf_extrusion_mode"] == "skip"
+
     # Close the read end before the header to avoid a race with a fast producer.
     # An inherited, ignored SIGPIPE also exercises the write-error path on Unix.
     reader, writer = os.pipe()

@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Nix package `roofer-rerun` builds, and CI now checks it.
 - The Nix package `roofer-rerun` puts the Rerun Viewer on the `PATH` of `roofer`, so `spawn()` finds it.
 
+### Fixed
+
+- Buildings without a ground elevation are skipped again. With `force_lod11 = true` and `clear-insufficient = false` they were extruded from an empty ground elevation, which is undefined behaviour.
+
 ## [1.1.0-beta.2] - 2026-11-27
 
 ### Added
