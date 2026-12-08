@@ -577,6 +577,22 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
     }
     timings["extrude"] = std::chrono::high_resolution_clock::now() - t0;
 
+    // The optimiser can label the whole footprint as ground, so that no LoD
+    // has geometry. Report such a building as skipped, without fit or volume.
+    const auto& lods = cfg->reconstruction;
+    if ((lods.lod12 || lods.lod13 || lods.lod22) &&
+        building.multisolids_lod12.empty() &&
+        building.multisolids_lod13.empty() &&
+        building.multisolids_lod22.empty()) {
+      building.extrusion_mode = SKIP;
+      building.rmse_lod12.reset();
+      building.rmse_lod13.reset();
+      building.rmse_lod22.reset();
+      building.volume_lod12.reset();
+      building.volume_lod13.reset();
+      building.volume_lod22.reset();
+    }
+
     std::string timings_str =
         fmt::format("[reconstructor t] {} (", building.output_label());
     for (const auto& [key, value] : timings) {
