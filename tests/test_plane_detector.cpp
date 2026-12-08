@@ -25,3 +25,35 @@ TEST_CASE("roof elevations come from small planes when there are no large ones",
   CHECK(detector->roof_elevation_70p == 3.25f);
   CHECK(detector->roof_elevation_max == 3.75f);
 }
+
+TEST_CASE("roof elevations stay empty without roof plane points",
+          "[plane_detector]") {
+  using namespace roofer;
+  using namespace roofer::reconstruction;
+
+  SECTION("no points") {
+    auto detector = createPlaneDetector();
+    detector->detect(PointCollection{});
+    REQUIRE(detector->roof_type == "no points");
+    CHECK_FALSE(detector->roof_elevation_min.has_value());
+    CHECK_FALSE(detector->roof_elevation_50p.has_value());
+    CHECK_FALSE(detector->roof_elevation_70p.has_value());
+    CHECK_FALSE(detector->roof_elevation_max.has_value());
+  }
+
+  SECTION("only a wall") {
+    // A vertical 5 m by 5 m wall at x = 0: one plane, and it is a wall.
+    PointCollection points;
+    for (int i = 0; i < 20; ++i)
+      for (int j = 0; j < 20; ++j)
+        points.push_back({0.f, 0.25f * i, 0.25f * j});
+
+    auto detector = createPlaneDetector();
+    detector->detect(points);
+    REQUIRE(detector->roof_type == "no planes");
+    CHECK_FALSE(detector->roof_elevation_min.has_value());
+    CHECK_FALSE(detector->roof_elevation_50p.has_value());
+    CHECK_FALSE(detector->roof_elevation_70p.has_value());
+    CHECK_FALSE(detector->roof_elevation_max.has_value());
+  }
+}

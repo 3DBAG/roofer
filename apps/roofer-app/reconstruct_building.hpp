@@ -370,14 +370,19 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
           std::chrono::high_resolution_clock::now() - t0;
 
       building.roof_type = PlaneDetector->roof_type;
+      // Without roof plane points the elevations stay empty instead of
+      // becoming z_offset.
+      auto with_z_offset = [&building](std::optional<float> z) {
+        return z ? std::optional<float>(*z + building.z_offset) : std::nullopt;
+      };
       building.roof_elevation_50p =
-          PlaneDetector->roof_elevation_50p + building.z_offset;
+          with_z_offset(PlaneDetector->roof_elevation_50p);
       building.roof_elevation_70p =
-          PlaneDetector->roof_elevation_70p + building.z_offset;
+          with_z_offset(PlaneDetector->roof_elevation_70p);
       building.roof_elevation_min =
-          PlaneDetector->roof_elevation_min + building.z_offset;
+          with_z_offset(PlaneDetector->roof_elevation_min);
       building.roof_elevation_max =
-          PlaneDetector->roof_elevation_max + building.z_offset;
+          with_z_offset(PlaneDetector->roof_elevation_max);
       building.roof_n_planes = PlaneDetector->pts_per_roofplane.size();
 
       bool pointcloud_insufficient = PlaneDetector->roof_type == "no points" ||

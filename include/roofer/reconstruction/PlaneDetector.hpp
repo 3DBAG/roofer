@@ -23,6 +23,7 @@
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <roofer/common/datastructures.hpp>
 #include <roofer/common/ConfigField.hpp>
 
@@ -102,10 +103,11 @@ namespace roofer::reconstruction {
            unsegmented_pt_cnt = 0, total_plane_cnt = 0;
 
     std::string roof_type;
-    float roof_elevation_70p;
-    float roof_elevation_50p;
-    float roof_elevation_min;
-    float roof_elevation_max;
+    // Set by detect() only when it finds roof plane points.
+    std::optional<float> roof_elevation_70p;
+    std::optional<float> roof_elevation_50p;
+    std::optional<float> roof_elevation_min;
+    std::optional<float> roof_elevation_max;
 
     virtual ~PlaneDetectorInterface() = default;
     virtual void detect(const PointCollection& points,
