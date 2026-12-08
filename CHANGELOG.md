@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The Nix package `roofer-rerun` builds, and CI now checks it.
+- The Nix package `roofer-rerun` puts the Rerun Viewer on the `PATH` of `roofer`, so `spawn()` finds it.
 
 ## [1.1.0-beta.2] - 2026-11-27
 

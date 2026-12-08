@@ -3,6 +3,7 @@
   stdenv,
   cmake,
   ninja,
+  makeWrapper,
   cgal,
   gmp,
   mpfr,
@@ -44,7 +45,8 @@ stdenv.mkDerivation {
     darwin.DarwinTools
     apple-sdk_15
   ]
-  ++ lib.optionals withBindings [ python313Packages.pybind11 ];
+  ++ lib.optionals withBindings [ python313Packages.pybind11 ]
+  ++ lib.optionals withRerun [ makeWrapper ];
 
   buildInputs = [
     cgal
@@ -66,12 +68,7 @@ stdenv.mkDerivation {
     proj
     sqlite
   ]
-  ++ lib.optionals withRerun [
-    # Only the viewer: the dev output of rerun has its own copy of the C++ SDK headers,
-    # which may not match rerun-sdk.
-    rerun.out
-    rerun-sdk
-  ];
+  ++ lib.optionals withRerun [ rerun-sdk ];
 
   cmakeFlags = [
     (lib.cmakeFeature "CMAKE_BUILD_TYPE" "Release")
@@ -88,6 +85,12 @@ stdenv.mkDerivation {
 
   preConfigure = lib.optionalString withBindings ''
     export pybind11_DIR="$(${python313}/bin/python -m pybind11 --cmakedir)"
+  '';
+
+  # `rec.spawn()` starts the Rerun Viewer from PATH, so ship one with roofer.
+  # Only its `out` output: the `dev` output has its own copy of the C++ SDK headers.
+  postFixup = lib.optionalString (withRerun && withApps) ''
+    wrapProgram $out/bin/roofer --prefix PATH : ${lib.makeBinPath [ rerun.out ]}
   '';
 
   meta = {
