@@ -16,6 +16,7 @@ stdenv.mkDerivation {
     unzip
     cmake
   ];
-  buildInputs = [ arrow-cpp ];
+  # librerun_sdk is a static library, so its users must link Arrow too.
+  propagatedBuildInputs = [ arrow-cpp ];
   cmakeFlags = [ "-DRERUN_DOWNLOAD_AND_BUILD_ARROW=OFF" ];
 }
