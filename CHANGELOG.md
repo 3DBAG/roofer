@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The CityJSON `WallSurface` flag now defaults to `rf_on_footprint_edge` and can be renamed or omitted via `on_footprint_edge` in `[output.attributes]`.
 
+### Fixed
+
+- Buildings without a ground elevation are skipped again. With `force_lod11 = true` and `clear-insufficient = false` they were extruded from an empty ground elevation, which is undefined behaviour.
+
 ## [1.1.0-beta.2] - 2026-11-27
 
 ### Added

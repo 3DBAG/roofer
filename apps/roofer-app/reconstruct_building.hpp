@@ -336,8 +336,10 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
 
   // pointcloud_insufficient is set by StreamCropper when a footprint's
   // building-class point density is below the absolute min_building_density
-  // floor.
-  if ((building.pointcloud_insufficient && cfg->clear_if_insufficient)) {
+  // floor. Without a ground elevation neither the LoD 1.1 fallback nor the
+  // standard reconstruction can run, because both dereference h_ground.
+  if ((building.pointcloud_insufficient && cfg->clear_if_insufficient) ||
+      !building.h_ground.has_value()) {
     building.extrusion_mode = SKIP;
   }
 
