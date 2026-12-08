@@ -285,6 +285,7 @@ namespace roofer::io {
 
    public:
     float min_ground_elevation = std::numeric_limits<float>::max();
+    float min_elevation = std::numeric_limits<float>::max();
 
     const RasterTools::Raster& get_terrain_grid() const { return terrain_grid; }
 
@@ -375,7 +376,10 @@ namespace roofer::io {
     void add_point(arr3f point, int point_class, int acqusition_year) {
       // look up grid index cell and do pip for all polygons retreived from that
       // cell
-      min_ground_elevation = std::min(min_ground_elevation, point[2]);
+      min_elevation = std::min(min_elevation, point[2]);
+      if (point_class == ground_class) {
+        min_ground_elevation = std::min(min_ground_elevation, point[2]);
+      }
 
       size_t lincoord = pindex.getLinearCoord(point[0], point[1]);
       if (lincoord >= pindex_vals.size()) {
@@ -564,7 +568,6 @@ namespace roofer::io {
       // pts) std::cout <<"Computing the average ground elevation per
       // polygon..." << std::endl;
       for (size_t i = 0; i < z_ground.size(); ++i) {
-        float ground_ele = min_ground_elevation;
         if (z_ground[i].size() != 0) {
           std::sort(z_ground[i].begin(), z_ground[i].end(),
                     [](auto& z1, auto& z2) { return z1 < z2; });
@@ -807,7 +810,12 @@ namespace roofer::io {
           cfg.min_building_density, poly_areas, poly_pt_counts_bld,
           poly_pt_counts_grd, poly_densities);
 
+      // Use the lowest ground point, so that low points of other classes do
+      // not set the tile minimum. Without ground points use the lowest point.
       _min_ground_elevation = pip_collector.min_ground_elevation;
+      if (_min_ground_elevation == std::numeric_limits<float>::max()) {
+        _min_ground_elevation = pip_collector.min_elevation;
+      }
       if (cfg.retain_terrain_grid) {
         _terrain_grid.emplace(pip_collector.get_terrain_grid());
       }

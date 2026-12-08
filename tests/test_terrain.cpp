@@ -1,11 +1,15 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <nlohmann/json.hpp>
 
 #include <roofer/common/Raster.hpp>
 #include <roofer/io/CityJsonWriter.hpp>
+#include <roofer/io/PointCloudWriter.hpp>
+#include <roofer/io/SpatialReferenceSystem.hpp>
 #include <roofer/io/StreamCropper.hpp>
 #include <roofer/misc/projHelper.hpp>
 
+#include <filesystem>
 #include <sstream>
 
 #include "../apps/roofer-app/config.hpp"
@@ -31,6 +35,59 @@ namespace {
     triangle.push_back(b);
     triangle.push_back(c);
     return triangle;
+  }
+
+  roofer::LinearRing make_square(float min, float max) {
+    roofer::LinearRing square;
+    square.push_back({min, min, 0.0F});
+    square.push_back({max, min, 0.0F});
+    square.push_back({max, max, 0.0F});
+    square.push_back({min, max, 0.0F});
+    return square;
+  }
+
+  // Writes three points inside a 10 by 10 footprint to a LAS file, two at
+  // z = 10 and one at z = -50, crops them and returns the tile minimum.
+  std::optional<float> crop_min_terrain_elevation(int high_points_class,
+                                                  int low_point_class,
+                                                  const std::string& filename) {
+    auto proj_helper = roofer::misc::createProjHelper();
+    roofer::arr3d offset{0.0, 0.0, 0.0};
+    proj_helper->set_data_offset(offset);
+
+    roofer::PointCollection pointcloud;
+    auto& classification =
+        pointcloud.attributes.insert_vec<int>("classification");
+    pointcloud.push_back({2.0F, 2.0F, 10.0F});
+    classification.push_back(high_points_class);
+    pointcloud.push_back({8.0F, 8.0F, 10.0F});
+    classification.push_back(high_points_class);
+    pointcloud.push_back({5.0F, 5.0F, -50.0F});
+    classification.push_back(low_point_class);
+
+    const auto path =
+        (std::filesystem::temp_directory_path() / filename).string();
+    auto srs = roofer::io::createSpatialReferenceSystemOGR();
+    roofer::io::createLASWriter(*proj_helper)
+        ->write_pointcloud(pointcloud, srs.get(), path);
+
+    std::vector<roofer::LinearRing> footprints{make_square(0.0F, 10.0F)};
+    std::vector<roofer::LinearRing> buffered_footprints{
+        make_square(-4.0F, 14.0F)};
+    roofer::Box polygon_extent;
+    polygon_extent.add(buffered_footprints[0].box());
+    std::vector<roofer::PointCollection> building_clouds;
+    roofer::veco1f ground_elevations, terrain_grid_elevations;
+    roofer::vec1i acquisition_years;
+    roofer::vec1b pointcloud_insufficient;
+
+    auto cropper = roofer::io::createPointCloudCropper(*proj_helper);
+    cropper->process({path}, footprints, buffered_footprints, building_clouds,
+                     ground_elevations, terrain_grid_elevations,
+                     acquisition_years, pointcloud_insufficient,
+                     polygon_extent);
+    std::filesystem::remove(path);
+    return cropper->get_min_terrain_elevation();
   }
 
 }  // namespace
@@ -189,4 +246,18 @@ TEST_CASE("terrain is written as a CityJSON TINRelief feature") {
   CHECK(terrain["geometry"][0]["boundaries"].size() == 2);
   CHECK(terrain["geometry"][1]["boundaries"].size() == 1);
   CHECK(json["vertices"].size() == 7);
+}
+
+TEST_CASE("tile minimum ground elevation ignores low non-ground points") {
+  const auto min_elevation =
+      crop_min_terrain_elevation(2, 1, "roofer-tile-min-ground-classified.las");
+  REQUIRE(min_elevation.has_value());
+  CHECK_THAT(*min_elevation, Catch::Matchers::WithinAbs(10.0, 0.01));
+}
+
+TEST_CASE("tile minimum ground elevation uses all points without ground") {
+  const auto min_elevation = crop_min_terrain_elevation(
+      1, 1, "roofer-tile-min-ground-unclassified.las");
+  REQUIRE(min_elevation.has_value());
+  CHECK_THAT(*min_elevation, Catch::Matchers::WithinAbs(-50.0, 0.01));
 }
