@@ -20,6 +20,22 @@
 // Ravi Peters
 #pragma once
 
+// Clears the per-tile data of the input pointclouds. The cropper resizes or
+// appends to these vectors, so a tile that threw must not leave data behind.
+inline void clear_tile_state(std::vector<InputPointcloud>& input_pointclouds) {
+  for (auto& ipc : input_pointclouds) {
+    ipc.nodata_radii.clear();
+    ipc.nodata_fractions.clear();
+    ipc.pt_densities.clear();
+    ipc.nodata_circles.clear();
+    ipc.building_clouds.clear();
+    ipc.building_rasters.clear();
+    ipc.ground_elevations.clear();
+    ipc.terrain_grid_elevations.clear();
+    ipc.acquisition_years.clear();
+  }
+}
+
 bool crop_tile(const roofer::TBox<double>& tile,
                std::vector<InputPointcloud>& input_pointclouds,
                BuildingTile& output_building_tile, const RooferConfig& cfg,
@@ -64,10 +80,22 @@ bool crop_tile(const roofer::TBox<double>& tile,
     return false;
   }
 
+  // Errors are thrown from here on: the cropper thread logs them and skips
+  // this tile, while the other threads finish their work.
   if (!pj->data_offset.has_value()) {
-    logger.error("No data offset set after reading inputs");
-    exit(1);
-    return false;
+    throw std::runtime_error("No data offset set after reading inputs");
+  }
+
+  // Check this before the pointcloud crop, which is the slow part of a tile.
+  const bool has_ground_fallback =
+      attributes.get_if<float>(cfg.h_terrain_attribute) ||
+      attributes.get_if<double>(cfg.h_terrain_attribute);
+  if (cfg.reconstruction.h_terrain_strategy ==
+          roofer::enums::TerrainStrategy::USER &&
+      !has_ground_fallback) {
+    throw std::runtime_error(
+        fmt::format("h_terrain_attribute '{}' not found in input footprints",
+                    cfg.h_terrain_attribute));
   }
 
   // get yoc attribute vector (nullptr if it does not exist)
@@ -100,6 +128,7 @@ bool crop_tile(const roofer::TBox<double>& tile,
       polygon_extent.pmax[0], polygon_extent.pmax[1], polygon_extent.pmax[2]));
 
   // Crop all pointclouds
+  clear_tile_state(input_pointclouds);
   for (size_t ipc_index = 0; ipc_index < input_pointclouds.size();
        ++ipc_index) {
     auto& ipc = input_pointclouds[ipc_index];
@@ -246,11 +275,10 @@ bool crop_tile(const roofer::TBox<double>& tile,
                                               footprints[i],
                                               &ipc.nodata_radii[i], &nodata_c);
         } catch (const std::exception& e) {
-          // logger.error(
-          exit(1);
-          //     "Failed to compute_nodata_circle in crop_tile for {}, setting "
-          //     "ipc.nodata_radii[i] = 0, what(): {}",
-          //     ipc.paths, e.what());
+          logger.error(
+              "Failed to compute_nodata_circle in crop_tile for footprint {} "
+              "of pointcloud {}, setting its nodata radius to 0, what(): {}",
+              i, ipc.name, e.what());
           ipc.nodata_radii[i] = 0;
         }
         if (cfg.write_index) {
@@ -310,9 +338,6 @@ bool crop_tile(const roofer::TBox<double>& tile,
   // select pointcloud and write out geoflow config + pointcloud / fp for each
   // building
   // logger.info("Selecting and writing pointclouds");
-  const bool has_ground_fallback =
-      attributes.get_if<float>(cfg.h_terrain_attribute) ||
-      attributes.get_if<double>(cfg.h_terrain_attribute);
   auto read_height = [&](const std::string& name,
                          size_t index) -> std::optional<float> {
     auto value = attributes.value_at(name, index);
@@ -375,8 +400,8 @@ bool crop_tile(const roofer::TBox<double>& tile,
 
     // this is a sanity check and should never happen
     if (!selected) {
-      logger.error("Unable to select pointcloud");
-      exit(1);
+      throw std::runtime_error(
+          fmt::format("Unable to select pointcloud for building {}", bid));
     }
 
     // check if yoc_attribute indicates this building to be built after selected
@@ -489,12 +514,15 @@ bool crop_tile(const roofer::TBox<double>& tile,
                   bid);
             }
           } else {
-            logger.error("No h_ground attribute found");
-            exit(1);
+            throw std::runtime_error(fmt::format(
+                "h_terrain_attribute '{}' not found in input footprints, "
+                "needed for building {}",
+                cfg.h_terrain_attribute, bid));
           }
         }
       } else if (cfg.reconstruction.h_terrain_strategy ==
                  TerrainStrategy::USER) {
+        // A missing h_terrain_attribute has been rejected before the crop
         if (has_ground_fallback) {
           if (ground_fallback) {
             building.h_ground = ground_fallback;
@@ -507,9 +535,6 @@ bool crop_tile(const roofer::TBox<double>& tile,
             logger.warning(
                 "Falling back to minimum tile elevation for building {}", bid);
           }
-        } else {
-          logger.error("No h_ground attribute found");
-          exit(1);
         }
       }
       building.roof_h_fallback = read_height(cfg.h_roof_attribute, i);
@@ -629,18 +654,7 @@ bool crop_tile(const roofer::TBox<double>& tile,
       }
     }
   }
-  // clear input_pointclouds data
-  for (auto& ipc : input_pointclouds) {
-    ipc.nodata_radii.clear();
-    ipc.nodata_fractions.clear();
-    ipc.pt_densities.clear();
-    ipc.nodata_circles.clear();
-    ipc.building_clouds.clear();
-    ipc.building_rasters.clear();
-    ipc.ground_elevations.clear();
-    ipc.terrain_grid_elevations.clear();
-    ipc.acquisition_years.clear();
-  }
+  clear_tile_state(input_pointclouds);
 
   return true;
 }
