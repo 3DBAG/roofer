@@ -67,7 +67,9 @@ stdenv.mkDerivation {
     sqlite
   ]
   ++ lib.optionals withRerun [
-    rerun
+    # Only the viewer: the dev output of rerun has its own copy of the C++ SDK headers,
+    # which may not match rerun-sdk.
+    rerun.out
     rerun-sdk
   ];
 
