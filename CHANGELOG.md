@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The CityJSON `WallSurface` flag now defaults to `rf_on_footprint_edge` and can be renamed or omitted via `on_footprint_edge` in `[output.attributes]`.
 
+### Fixed
+
+- `rf_h_roof_50p`, `rf_h_roof_70p`, `rf_h_roof_min` and `rf_h_roof_max` are now empty when plane detection finds no roof plane points (roof type `no points` or `no planes`). They used to hold the z offset, an absolute height with no meaning.
+
 ## [1.1.0-beta.2] - 2026-11-27
 
 ### Added
