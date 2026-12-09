@@ -47,6 +47,7 @@ bool crop_tile(const roofer::TBox<double>& tile,
   vector_reader->layer_name = cfg.layer_name;
   vector_reader->layer_id = cfg.layer_id;
   vector_reader->attribute_filter = cfg.attribute_filter;
+  vector_reader->identifier_attribute = cfg.id_attribute;
   vector_reader->skip_invalid_polygons = true;
   vector_reader->polygon_snap_threshold =
       cfg.metres_to_input_units(cfg.polygon_snap_threshold);
@@ -54,7 +55,9 @@ bool crop_tile(const roofer::TBox<double>& tile,
   vector_reader->region_of_interest = tile;
   std::vector<roofer::LinearRing> footprints;
   roofer::AttributeVecMap attributes;
-  vector_reader->readPolygons(footprints, &attributes);
+  std::vector<roofer::io::PolygonPart> parts;
+  vector_reader->readPolygons(footprints, &attributes,
+                              cfg.id_attribute.empty() ? nullptr : &parts);
 
   const unsigned N_fp = footprints.size();
   if (N_fp == 0) {
@@ -307,22 +310,30 @@ bool crop_tile(const roofer::TBox<double>& tile,
   // select pointcloud and write out geoflow config + pointcloud / fp for each
   // building
   // logger.info("Selecting and writing pointclouds");
-  auto bid_vec = attributes.get_if<std::string>(cfg.id_attribute);
-  auto h_ground_fallback_vec =
-      attributes.get_if<float>(cfg.h_terrain_attribute);
-  auto h_roof_fallback_vec = attributes.get_if<float>(cfg.h_roof_attribute);
+  const bool has_ground_fallback =
+      attributes.get_if<float>(cfg.h_terrain_attribute) ||
+      attributes.get_if<double>(cfg.h_terrain_attribute);
+  auto read_height = [&](const std::string& name,
+                         size_t index) -> std::optional<float> {
+    auto value = attributes.value_at(name, index);
+    if (auto height = std::get_if<float>(&value)) return *height;
+    if (auto height = std::get_if<double>(&value)) return float(*height);
+    return std::nullopt;
+  };
   auto pc_select = attributes.maybe_insert_vec<std::string>(cfg.a_pc_select);
   auto pc_source = attributes.maybe_insert_vec<std::string>(cfg.a_pc_source);
   auto pc_year = attributes.maybe_insert_vec<int>(cfg.a_pc_year);
   std::unordered_map<std::string, roofer::vec1s> jsonl_paths;
-  std::string bid;
   bool only_write_selected = !cfg.output_all;
   for (unsigned i = 0; i < N_fp; ++i) {
-    if (bid_vec) {
-      bid = (*bid_vec)[i].value();
-    } else {
-      bid = std::to_string(i);
-    }
+    const auto id = !parts.empty() && parts[i].source_id
+                        ? roofer::format_identifier(
+                              attributes.value_at(cfg.id_attribute, i))
+                        : std::nullopt;
+    auto bid = id.value_or(std::to_string(i));
+    if (id && parts[i].index) bid += "-" + std::to_string(*parts[i].index);
+
+    const int yoc = yoc_vec ? (*yoc_vec)[i].value_or(-1) : -1;
 
     std::vector<roofer::misc::CandidatePointCloud> candidates;
     candidates.reserve(input_pointclouds.size());
@@ -330,15 +341,14 @@ bool crop_tile(const roofer::TBox<double>& tile,
     {
       int j = 0;
       for (auto& ipc : input_pointclouds) {
-        auto cpc = roofer::misc::CandidatePointCloud{
-            ipc.nodata_radii[i],
-            ipc.nodata_fractions[i],
-            ipc.building_rasters[i],
-            yoc_vec ? (*yoc_vec)[i].value_or(-1) : -1,
-            ipc.name,
-            ipc.quality,
-            ipc.acquisition_years[i],
-            j++};
+        auto cpc = roofer::misc::CandidatePointCloud{ipc.nodata_radii[i],
+                                                     ipc.nodata_fractions[i],
+                                                     ipc.building_rasters[i],
+                                                     yoc,
+                                                     ipc.name,
+                                                     ipc.quality,
+                                                     ipc.acquisition_years[i],
+                                                     j++};
         if (ipc.select_only_for_date) {
           candidates_just_for_data.push_back(cpc);
         } else {
@@ -371,7 +381,6 @@ bool crop_tile(const roofer::TBox<double>& tile,
 
     // check if yoc_attribute indicates this building to be built after selected
     // PC
-    int yoc = yoc_vec ? (*yoc_vec)[i].value_or(-1) : -1;
     if (yoc != -1 && yoc > selected->date) {
       // force selection of latest pointcloud
       if (!candidates.empty()) {
@@ -426,6 +435,7 @@ bool crop_tile(const roofer::TBox<double>& tile,
       BuildingObject& building = output_building_tile.buildings.emplace_back();
       building.attribute_index = i;
       building.id = bid;
+      if (id) building.source_id = std::move(parts[i].source_id);
       building.z_offset = (*pj->data_offset)[2];
       using TerrainStrategy = roofer::enums::TerrainStrategy;
 
@@ -449,6 +459,7 @@ bool crop_tile(const roofer::TBox<double>& tile,
           input_pointclouds[selected->index].ground_elevations[i];
       auto h_ground_terrain_grid =
           input_pointclouds[selected->index].terrain_grid_elevations[i];
+      auto ground_fallback = read_height(cfg.h_terrain_attribute, i);
       if (cfg.reconstruction.h_terrain_strategy ==
           TerrainStrategy::BUFFER_TILE) {
         if (h_ground_pc.has_value()) {
@@ -464,9 +475,9 @@ bool crop_tile(const roofer::TBox<double>& tile,
         if (h_ground_pc.has_value()) {
           building.h_ground = h_ground_pc.value();
         } else {
-          if (h_ground_fallback_vec) {
-            if ((*h_ground_fallback_vec)[i].has_value()) {
-              building.h_ground = (*h_ground_fallback_vec)[i].value();
+          if (has_ground_fallback) {
+            if (ground_fallback) {
+              building.h_ground = ground_fallback;
             } else if (h_ground_terrain_grid.has_value()) {
               building.h_ground = h_ground_terrain_grid.value();
             } else {
@@ -484,9 +495,9 @@ bool crop_tile(const roofer::TBox<double>& tile,
         }
       } else if (cfg.reconstruction.h_terrain_strategy ==
                  TerrainStrategy::USER) {
-        if (h_ground_fallback_vec) {
-          if ((*h_ground_fallback_vec)[i].has_value()) {
-            building.h_ground = (*h_ground_fallback_vec)[i].value();
+        if (has_ground_fallback) {
+          if (ground_fallback) {
+            building.h_ground = ground_fallback;
           } else if (h_ground_terrain_grid.has_value()) {
             building.h_ground = h_ground_terrain_grid.value();
           } else {
@@ -501,9 +512,7 @@ bool crop_tile(const roofer::TBox<double>& tile,
           exit(1);
         }
       }
-      if (h_roof_fallback_vec) {
-        building.roof_h_fallback = (*h_roof_fallback_vec)[i];
-      }
+      building.roof_h_fallback = read_height(cfg.h_roof_attribute, i);
 
       building.h_pc_roof_70p =
           input_pointclouds[selected->index].roof_elevations[i];

@@ -942,6 +942,10 @@ struct RooferConfigHandler {
     if (auto error = cfg_.reconstruction.validate()) {
       throw std::runtime_error("Validation error for reconstruction." + *error);
     }
+    if (!cfg_.id_attribute.empty() && cfg_.id_attribute == cfg_.yoc_attribute) {
+      throw std::runtime_error(
+          "id-attribute and yoc-attribute must name different columns.");
+    }
     if (!cfg_.underpass_source.empty() && cfg_.id_attribute.empty()) {
       throw std::runtime_error(
           "underpass-source requires a footprint id-attribute");

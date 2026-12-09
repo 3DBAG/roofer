@@ -30,6 +30,7 @@
 // #include <any>
 // #include <typeinfo>
 // #include <typeindex>
+#include <cstdint>
 #include <ctime>
 #include <string>
 #include <variant>
@@ -93,8 +94,13 @@ namespace roofer {
       AttributeMap;
 
   typedef std::variant<veco1b, veco1i, veco1s, veco1f, veco3f, veco1D, veco1T,
-                       veco1DT>
+                       veco1DT, std::vector<std::optional<std::int64_t>>,
+                       std::vector<std::optional<double>>>
       AttributeVec;
+  using AttributeScalar =
+      std::variant<std::monostate, bool, int, std::string, float, arr3f, Date,
+                   Time, DateTime, std::int64_t, double>;
+  std::optional<std::string> format_identifier(const AttributeScalar& value);
   typedef std::unordered_map<std::string, AttributeVec> AttributeVecMapDS;
   // missing:
   // - maintain equal size for all vectors in map
@@ -112,6 +118,7 @@ namespace roofer {
     std::vector<std::optional<T>>* get_if(const std::string& name);
     template <typename T>
     std::vector<std::optional<T>>& insert_vec(const std::string& name);
+    AttributeScalar value_at(const std::string& name, size_t index) const;
 
     template <typename T>
     std::optional<std::reference_wrapper<std::vector<std::optional<T>>>>
@@ -136,10 +143,7 @@ namespace roofer {
   };
 
   struct AttributeMapRow {
-    using amrmap = std::unordered_map<
-        std::string,
-        std::variant<std::monostate, bool, int, std::string, float, arr3f, Date,
-                     Time, DateTime, std::int64_t, double>>;
+    using amrmap = std::unordered_map<std::string, AttributeScalar>;
     amrmap _attributes;
 
     AttributeMapRow(){};

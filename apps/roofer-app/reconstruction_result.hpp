@@ -44,6 +44,7 @@ struct BuildingObject {
   roofer::PointCollection pointcloud_building;
   roofer::LinearRing footprint;
   std::string id;
+  std::optional<std::string> source_id;
   std::vector<roofer::Underpass> underpasses;
   float z_offset = 0;
 

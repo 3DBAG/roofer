@@ -25,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <roofer/common/datastructures.hpp>
 #include <roofer/misc/projHelper.hpp>
 #include <roofer/io/SpatialReferenceSystem.hpp>
@@ -89,7 +90,8 @@ namespace roofer::io {
         const std::unordered_map<int, Mesh>* geometry_lod12,
         const std::unordered_map<int, Mesh>* geometry_lod13,
         const std::unordered_map<int, Mesh>* geometry_lod22,
-        const AttributeMapRow attributes) = 0;
+        const AttributeMapRow attributes,
+        std::optional<std::string_view> id = std::nullopt) = 0;
     virtual void write_tin_relief_feature(
         std::ostream& output_stream, const std::string& id,
         const std::vector<std::vector<LinearRing>>& components,
