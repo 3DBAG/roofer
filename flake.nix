@@ -134,6 +134,39 @@
         system:
         let
           pkgs = pkgsFor.${system};
+          plainPkgs = nixpkgs.legacyPackages.${system};
+          mkRooferShell =
+            {
+              rooferPkg ? self.packages.${system}.default,
+              extraPackages ? [ ],
+            }:
+            pkgs.mkShell {
+              inputsFrom = [
+                rooferPkg
+                self.packages.${system}.rooferpy
+              ];
+              packages =
+                (with pkgs; [
+                  cmakeCurses
+                  gnumake
+                  catch2_3
+                  uv
+                  llvmPackages_18.clang-tools
+                  doxygen
+                ])
+                ++ extraPackages;
+              UV_NO_BINARY = 1;
+              shellHook = ''
+                roofer-python-setup() {
+                  uv sync --frozen --python ${pkgs.python313}/bin/python || return
+                  source .venv/bin/activate || return
+                  local pybind11_dir
+                  pybind11_dir="$(python -m pybind11 --cmakedir)" || return
+                  export pybind11_DIR="$pybind11_dir"
+                }
+                echo "Roofer dev shell ready. Run roofer-python-setup to sync and activate Python dependencies."
+              '';
+            };
         in
         {
           conan = pkgs.mkShell {
@@ -156,30 +189,13 @@
             '';
           };
 
-          default = pkgs.mkShell {
-            inputsFrom = [
-              self.packages.${system}.default
-              self.packages.${system}.rooferpy
-            ];
-            packages = with pkgs; [
-              cmakeCurses
-              gnumake
-              catch2_3
-              uv
-              llvmPackages_18.clang-tools
-              doxygen
-            ];
-            UV_NO_BINARY = 1;
-            shellHook = ''
-              roofer-python-setup() {
-                uv sync --frozen --python ${pkgs.python313}/bin/python || return
-                source .venv/bin/activate || return
-                local pybind11_dir
-                pybind11_dir="$(python -m pybind11 --cmakedir)" || return
-                export pybind11_DIR="$pybind11_dir"
-              }
-              echo "Roofer dev shell ready. Run roofer-python-setup to sync and activate Python dependencies."
-            '';
+          default = mkRooferShell { };
+
+          rerun = mkRooferShell {
+            rooferPkg = self.packages.${system}.roofer-rerun;
+            # Take the cached viewer from plain nixpkgs; only `.out` so its `dev` output
+            # does not collide with rerun-sdk's C++ headers.
+            extraPackages = [ plainPkgs.rerun.out ];
           };
         }
       );
