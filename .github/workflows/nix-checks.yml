@@ -1,0 +1,50 @@
+name: Nix Checks (GDAL & Rerun)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "flake.lock"
+      - "flake.nix"
+      - "nix/**"
+      - "CMakeLists.txt"
+      - "apps/roofer-app/**"
+      - "include/**"
+      - "src/**"
+      - ".github/workflows/nix-checks.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "flake.lock"
+      - "flake.nix"
+      - "nix/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/nix-checks.yml"
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-checks-x86_64-linux-${{ hashFiles('flake.lock', 'flake.nix', 'nix/**') }}
+          restore-prefixes-first-match: nix-checks-x86_64-linux-
+          gc-max-store-size-linux: 5000000000
+
+      - name: Run GDAL check and build roofer-rerun
+        run: |
+          nix build .#checks.x86_64-linux.gdal --no-link --max-jobs 1 --cores 0
+          nix build .#roofer-rerun --no-link --max-jobs 1 --cores 0
+          nix run .#roofer-rerun -- --version
