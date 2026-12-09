@@ -63,7 +63,9 @@
             inherit src gitRev;
             inherit (plainPkgs) rerun;
             val3dity = import ./nix/val3dity-library.nix val3dity.packages.${system}.default;
-            rerun-sdk = pkgs.callPackage ./nix/rerun-sdk.nix { inherit (plainPkgs) arrow-cpp; };
+            rerun-sdk = pkgs.callPackage ./nix/rerun-sdk.nix {
+              inherit (plainPkgs) arrow-cpp rerun;
+            };
           };
         in
         {
