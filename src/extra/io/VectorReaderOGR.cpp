@@ -294,6 +294,10 @@ namespace roofer::io {
       } else {
         poLayer->SetSpatialFilter(nullptr);
       }
+      const int id_field = parts && !identifier_attribute.empty()
+                               ? poLayer->GetLayerDefn()->GetFieldIndex(
+                                     identifier_attribute.c_str())
+                               : -1;
       for (auto&& feature : *poLayer) {
         auto* geometry = feature->GetGeometryRef();
         if (!geometry || geometry->IsEmpty()) continue;
@@ -377,9 +381,8 @@ namespace roofer::io {
 
         if (parts && emitted) {
           std::optional<std::string> source_id;
-          int field = feature->GetFieldIndex(identifier_attribute.c_str());
-          if (field >= 0 && feature->IsFieldSetAndNotNull(field))
-            source_id = feature->GetFieldAsString(field);
+          if (id_field >= 0 && feature->IsFieldSetAndNotNull(id_field))
+            source_id = feature->GetFieldAsString(id_field);
           for (size_t i = 0; i < emitted; ++i)
             parts->push_back(
                 {source_id, emitted > 1 ? std::optional(i) : std::nullopt});
