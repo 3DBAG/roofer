@@ -13,14 +13,20 @@ on:
   pull_request:
     branches:
       - main
+    paths-ignore:
+      - "**.md"
+      - "**.rst"
+      - "**FUNDING.yml"
 
 jobs:
   prepare:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       tags: ${{ steps.push_tags.outputs.tags }}
+      matrix: ${{ steps.build_matrix.outputs.matrix }}
 
     steps:
       - name: Set docker image tag to 'develop'
@@ -34,18 +40,32 @@ jobs:
         id: push_tags
         run: echo "tags=3dgi/roofer:${DOCKER_TAG}" >> "$GITHUB_OUTPUT"
 
+      - name: Select build matrix
+        id: build_matrix
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          full_matrix='{"include":[{"runner":"ubuntu-24.04","system":"x86_64-linux","arch":"amd64"},{"runner":"ubuntu-24.04-arm","system":"aarch64-linux","arch":"arm64"}]}'
+          pr_matrix='{"include":[{"runner":"ubuntu-24.04","system":"x86_64-linux","arch":"amd64"}]}'
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            echo "matrix=$full_matrix" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed_files=$(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[].filename')
+          if grep -Eq '^(flake\.(nix|lock)|nix/|\.github/workflows/build-push-docker\.yml$)' <<< "$changed_files"; then
+            echo "matrix=$full_matrix" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix=$pr_matrix" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     needs: prepare
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            system: x86_64-linux
-            arch: amd64
-          - runner: ubuntu-24.04-arm
-            system: aarch64-linux
-            arch: arm64
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -74,9 +94,9 @@ jobs:
         env:
           NIX_SYSTEM: ${{ matrix.system }}
         run: |
-          nix build ".#checks.${NIX_SYSTEM}.gdal" --no-link --max-jobs 2 --cores 2
-          nix build ".#roofer-rerun" --no-link --max-jobs 2 --cores 2
-          nix build ".#dockerImage.${NIX_SYSTEM}.roofer" --out-link image --max-jobs 2 --cores 2
+          nix build ".#checks.${NIX_SYSTEM}.gdal" --no-link --max-jobs 1 --cores 0
+          nix build ".#roofer-rerun" --no-link --max-jobs 1 --cores 0
+          nix build ".#dockerImage.${NIX_SYSTEM}.roofer" --out-link image --max-jobs 1 --cores 0
           nix path-info --closure-size --human-readable .#default
           du -hL image
           echo "ROOFER_IMAGE=roofer:$(nix eval --raw .#default.version)" >> "$GITHUB_ENV"
