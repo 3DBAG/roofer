@@ -26,34 +26,37 @@ TEST_CASE("roof elevations come from small planes when there are no large ones",
   CHECK(detector->roof_elevation_max == 3.75f);
 }
 
-TEST_CASE("roof elevations stay empty without roof plane points",
+TEST_CASE("reusing a plane detector clears the previous roof results",
           "[plane_detector]") {
   using namespace roofer;
   using namespace roofer::reconstruction;
 
+  PointCollection roof, wall;
+  for (int i = 0; i < 20; ++i)
+    for (int j = 0; j < 20; ++j) {
+      roof.push_back({0.25f * i, 0.25f * j, 4.f});
+      wall.push_back({0.f, 0.25f * i, 0.25f * j});
+    }
+
+  auto detector = createPlaneDetector();
+  detector->detect(roof);
+  REQUIRE(detector->roof_type == "horizontal");
+  REQUIRE(detector->roof_elevation_70p == 4.f);
+
   SECTION("no points") {
-    auto detector = createPlaneDetector();
     detector->detect(PointCollection{});
-    REQUIRE(detector->roof_type == "no points");
-    CHECK_FALSE(detector->roof_elevation_min.has_value());
-    CHECK_FALSE(detector->roof_elevation_50p.has_value());
-    CHECK_FALSE(detector->roof_elevation_70p.has_value());
-    CHECK_FALSE(detector->roof_elevation_max.has_value());
+    CHECK(detector->roof_type == "no points");
+    CHECK(detector->plane_id.empty());
   }
-
   SECTION("only a wall") {
-    // A vertical 5 m by 5 m wall at x = 0: one plane, and it is a wall.
-    PointCollection points;
-    for (int i = 0; i < 20; ++i)
-      for (int j = 0; j < 20; ++j)
-        points.push_back({0.f, 0.25f * i, 0.25f * j});
-
-    auto detector = createPlaneDetector();
-    detector->detect(points);
-    REQUIRE(detector->roof_type == "no planes");
-    CHECK_FALSE(detector->roof_elevation_min.has_value());
-    CHECK_FALSE(detector->roof_elevation_50p.has_value());
-    CHECK_FALSE(detector->roof_elevation_70p.has_value());
-    CHECK_FALSE(detector->roof_elevation_max.has_value());
+    detector->detect(wall);
+    CHECK(detector->roof_type == "no planes");
+    CHECK(detector->plane_id.size() == wall.size());
   }
+
+  CHECK(detector->pts_per_roofplane.empty());
+  CHECK_FALSE(detector->roof_elevation_min.has_value());
+  CHECK_FALSE(detector->roof_elevation_50p.has_value());
+  CHECK_FALSE(detector->roof_elevation_70p.has_value());
+  CHECK_FALSE(detector->roof_elevation_max.has_value());
 }

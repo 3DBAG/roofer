@@ -159,34 +159,50 @@ on_footprint_edge = "op_bag_lijnstuk"
                    "--cj-translate", "0", "0", "0", success=False)
     assert "64-bit" in overflow.stderr and len(records(overflow.stdout)) == 1
 
-    # Footprints outside the point cloud have no ground elevation, so no geometry can be built.
+    # Shift the footprints outside the point cloud and give the tile a nonzero Z offset.
     moved = json.loads(footprints.read_text(encoding="utf-8"))
     for feature in moved["features"]:
         feature.pop("bbox", None)
+        feature["properties"].update(test_ground=-2.25, test_roof=20.25)
         feature["geometry"]["coordinates"] = [
-            [[x + 1000, y] for x, y in ring] for ring in feature["geometry"]["coordinates"]]
+            [[x + 1000, y, 112.75] for x, y in ring]
+            for ring in feature["geometry"]["coordinates"]]
     outside = work / "outside.geojson"
     outside.write_text(json.dumps(moved), encoding="utf-8")
-    no_ground = work / "no-ground.toml"
-    no_ground.write_text(f'''[input]
+    outside_config = work / "outside.toml"
+    ground_args = ("--h-terrain-strategy", "user", "--h-terrain-attribute", "test_ground")
+    roof_args = ("--h-roof-attribute", "test_roof")
+    for force_lod11, args, expected_mode in (
+        (True, roof_args, "skip"),
+        (True, ground_args, "skip"),
+        (False, ground_args + roof_args, "lod11_fallback"),
+        (True, ground_args + roof_args, "lod11_fallback"),
+    ):
+        outside_config.write_text(f'''[input]
 polygon-source = {json.dumps(str(outside))}
 id-attribute = "identificatie"
 [[input.pointclouds]]
 name = "AHN5"
 source = [{json.dumps(str(points))}]
-force_lod11 = true
+force_lod11 = {json.dumps(force_lod11)}
 [crop]
 clear-insufficient = false
 [output]
 output-directory = "-"
 ''')
-    _, *skipped = records(run("-c", no_ground).stdout)
-    assert {feature["id"] for feature in skipped} == input_ids
-    for feature in skipped:
-        # Only the Building itself: no BuildingPart with geometry.
-        assert list(feature["CityObjects"]) == [feature["id"]]
-        attributes = feature["CityObjects"][feature["id"]]["attributes"]
-        assert attributes["rf_extrusion_mode"] == "skip"
+        _, *uncovered = records(run("-c", outside_config, *args).stdout)
+        assert {feature["id"] for feature in uncovered} == input_ids
+        for feature in uncovered:
+            objects = feature["CityObjects"]
+            attributes = objects[feature["id"]]["attributes"]
+            assert attributes["rf_extrusion_mode"] == expected_mode
+            assert all(attributes[f"rf_h_roof_{stat}"] is None
+                       for stat in ("50p", "70p", "min", "max"))
+            has_solid = any(obj["type"] == "BuildingPart" and obj["geometry"]
+                            for obj in objects.values())
+            assert has_solid == (expected_mode == "lod11_fallback")
+            if not force_lod11:
+                assert attributes["rf_roof_type"] == "no points"
 
     # Close the read end before the header to avoid a race with a fast producer.
     # An inherited, ignored SIGPIPE also exercises the write-error path on Unix.

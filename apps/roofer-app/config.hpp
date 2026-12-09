@@ -73,7 +73,7 @@ struct InputPointcloud {
   std::vector<roofer::ImageMap> building_rasters;
   roofer::veco1f ground_elevations;
   roofer::veco1f terrain_grid_elevations;
-  roofer::vec1f roof_elevations;
+  roofer::veco1f roof_elevations;
   roofer::vec1i acquisition_years;
 
   std::unique_ptr<roofer::misc::RTreeInterface> rtree;

@@ -22,6 +22,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <roofer/common/common.hpp>
 #include <roofer/common/datastructures.hpp>
 #include <unordered_map>
@@ -64,6 +65,10 @@ namespace roofer::misc {
                         float threshold_glass_roof = 0.75);
 
   float computePointDensity(const ImageMap& image_bundle);
+
+  // Return an empty value when the footprint contains no valid height cells.
+  std::optional<float> tryComputeRoofElevation(const ImageMap& image_bundle,
+                                               float percentile);
 
   float computeRoofElevation(const ImageMap& image_bundle, float percentile);
 

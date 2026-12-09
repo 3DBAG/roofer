@@ -226,7 +226,8 @@ namespace roofer::misc {
     }
   }
 
-  float computeRoofElevation(const ImageMap& pc, float percentile) {
+  std::optional<float> tryComputeRoofElevation(const ImageMap& pc,
+                                               float percentile) {
     const auto& fp = pc.at("fp").array;
     const auto& h_max = pc.at("max").array;
     const auto& nodata = pc.at("max").nodataval;
@@ -238,13 +239,17 @@ namespace roofer::misc {
         h_max_in_fp.push_back(h_max[i]);
       }
     }
-    if (h_max_in_fp.size() == 0) {
-      return 0;
+    if (h_max_in_fp.empty()) {
+      return std::nullopt;
     }
     // sort the values
     std::sort(h_max_in_fp.begin(), h_max_in_fp.end());
     // get the 70th percentile
     return h_max_in_fp[h_max_in_fp.size() * percentile];
+  }
+
+  float computeRoofElevation(const ImageMap& pc, float percentile) {
+    return tryComputeRoofElevation(pc, percentile).value_or(0.f);
   }
 
   bool testForGlassRoof(const ImageMap& pc, float threshold_glass_roof) {

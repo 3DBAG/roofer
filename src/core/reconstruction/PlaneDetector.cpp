@@ -217,6 +217,15 @@ namespace roofer {
 
       void detect(const PointCollection& points,
                   const PlaneDetectorConfig cfg) override {
+        plane_id.clear();
+        pts_per_roofplane.clear();
+        horiz_roofplane_cnt = slant_roofplane_cnt = 0;
+        horiz_pt_cnt = total_pt_cnt = wall_pt_cnt = unsegmented_pt_cnt = 0;
+        roof_elevation_70p.reset();
+        roof_elevation_50p.reset();
+        roof_elevation_min.reset();
+        roof_elevation_max.reset();
+
         const auto normal_dot_product_threshold =
             normal_dot_product_from_angle_degrees(cfg.normal_angle_threshold);
         // convert to cgal points with attributes

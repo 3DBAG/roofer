@@ -214,7 +214,7 @@ bool crop_tile(const roofer::TBox<double>& tile,
       ipc.is_glass_roof[i] =
           roofer::misc::testForGlassRoof(ipc.building_rasters[i]);
       ipc.roof_elevations[i] =
-          roofer::misc::computeRoofElevation(ipc.building_rasters[i], 0.7);
+          roofer::misc::tryComputeRoofElevation(ipc.building_rasters[i], 0.7);
 
       auto target_density =
           cfg.points_per_square_metre_to_input_units(cfg.ceil_point_density);

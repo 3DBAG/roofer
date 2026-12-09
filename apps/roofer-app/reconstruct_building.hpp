@@ -297,12 +297,13 @@ void extrude_lod11(BuildingObject& building, float extrusion_h,
 #endif
 
   building.extrusion_mode = LOD11_FALLBACK;
-  building.roof_elevation_70p = building.h_pc_roof_70p + building.z_offset;
+  building.roof_elevation_70p = building.h_pc_roof_70p;
+  if (building.roof_elevation_70p)
+    *building.roof_elevation_70p += building.z_offset;
 }
 
 void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
   auto& logger = roofer::logger::Logger::get_logger();
-  const auto reconstruction = cfg->reconstruction_in_input_units();
 
 #ifdef RF_USE_RERUN
   // const auto& rec = rerun::RecordingStream::current();
@@ -332,30 +333,28 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
   }
 #endif
 
-  std::unordered_map<std::string, std::chrono::duration<double>> timings;
-
-  // pointcloud_insufficient is set by StreamCropper when a footprint's
-  // building-class point density is below the absolute min_building_density
-  // floor. Without a ground elevation neither the LoD 1.1 fallback nor the
-  // standard reconstruction can run, because both dereference h_ground.
-  if ((building.pointcloud_insufficient && cfg->clear_if_insufficient) ||
-      !building.h_ground.has_value()) {
+  if (!building.h_ground) {
     building.extrusion_mode = SKIP;
+    return;
   }
-
-  if (building.extrusion_mode == SKIP) {
-    // If possible still emit a LoD 1.1 block model rather than
-    // nothing. This needs a ground elevation for the
-    // floor and an explicit height fallback. Without both no geometry
-    // can be built, so the building is left empty.
-    if (building.h_ground.has_value() && building.roof_h_fallback.has_value()) {
-      extrude_lod11(building, *building.roof_h_fallback, cfg);
+  const auto lod11_roof_height = building.h_pc_roof_70p
+                                     ? building.h_pc_roof_70p
+                                     : building.roof_h_fallback;
+  const bool needs_explicit_roof =
+      building.extrusion_mode == SKIP ||
+      (building.pointcloud_insufficient && cfg->clear_if_insufficient);
+  if (needs_explicit_roof || building.extrusion_mode == LOD11_FALLBACK) {
+    building.extrusion_mode = SKIP;
+    const auto& roof_height =
+        needs_explicit_roof ? building.roof_h_fallback : lod11_roof_height;
+    if (roof_height) {
+      extrude_lod11(building, *roof_height, cfg);
     }
     return;
-  } else if (building.extrusion_mode == LOD11_FALLBACK) {
-    extrude_lod11(building, building.h_pc_roof_70p, cfg);
-    return;
-  } else if (building.extrusion_mode == STANDARD) {
+  }
+  if (building.extrusion_mode == STANDARD) {
+    const auto reconstruction = cfg->reconstruction_in_input_units();
+    std::unordered_map<std::string, std::chrono::duration<double>> timings;
     auto t0 = std::chrono::high_resolution_clock::now();
     auto PlaneDetector = roofer::reconstruction::createPlaneDetector();
     auto PlaneDetector_ground = roofer::reconstruction::createPlaneDetector();
@@ -370,9 +369,7 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
           std::chrono::high_resolution_clock::now() - t0;
 
       building.roof_type = PlaneDetector->roof_type;
-      // Without roof plane points the elevations stay empty instead of
-      // becoming z_offset.
-      auto with_z_offset = [&building](std::optional<float> z) {
+      const auto with_z_offset = [&building](std::optional<float> z) {
         return z ? std::optional<float>(*z + building.z_offset) : std::nullopt;
       };
       building.roof_elevation_50p =
@@ -396,11 +393,8 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
         return;
       }
     } catch (const std::exception& e) {
-      // Any failure during plane detection / region growing (the deterministic
-      // region-count limit, but also CGAL preconditions, allocation failures,
-      // etc.) degrades gracefully to a LoD 1.1 block model rather than failing
-      // the building outright.
-      extrude_lod11(building, building.h_pc_roof_70p, cfg);
+      if (!lod11_roof_height) throw;
+      extrude_lod11(building, *lod11_roof_height, cfg);
       logger.warning("[reconstructor] {}, LoD1.1 fallback: {}",
                      building.output_label(), e.what());
       return;

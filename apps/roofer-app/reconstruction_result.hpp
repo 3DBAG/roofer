@@ -57,10 +57,10 @@ struct BuildingObject {
 
   // set in crop
   std::filesystem::path jsonl_path;
-  std::optional<float> h_ground;  // without offset
-  float h_pc_98p;                 // without offset
-  float h_pc_roof_70p;            // with offset!
-  bool force_lod11;               // force_lod11 / fallback_lod11
+  std::optional<float> h_ground;       // without offset
+  float h_pc_98p;                      // without offset
+  std::optional<float> h_pc_roof_70p;  // local elevation
+  bool force_lod11;                    // force_lod11 / fallback_lod11
   bool pointcloud_insufficient;
   bool is_glass_roof;
   std::optional<float> roof_h_fallback;
