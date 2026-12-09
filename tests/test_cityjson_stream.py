@@ -50,6 +50,65 @@ def wall_surfaces(features):
     ]
 
 
+def check_multipart_ids(run, data, work):
+    source = json.loads((data / "bag/panden.geojson").read_text(encoding="utf-8"))
+    first, second, single, *_ = source["features"]
+    fields = {
+        "text_id": ("multipart", "single"),
+        "big_id": (9007199254740991, 9007199254740990),
+        "real_id": (168093.123456789, 168094.25),
+    }
+    for parts, index in (((first, second), 0), ((single,), 1)):
+        feature = parts[0]
+        feature.pop("bbox", None)
+        feature["geometry"] = {
+            "type": "MultiPolygon",
+            "coordinates": [part["geometry"]["coordinates"] for part in parts],
+        }
+        feature["properties"] = {field: values[index] for field, values in fields.items()}
+    source["features"] = [first, single]
+    footprints = work / "multipart.geojson"
+    footprints.write_text(json.dumps(source), encoding="utf-8")
+
+    underpasses = json.loads((data / "underpasses.geojson").read_text(encoding="utf-8"))
+    for feature in underpasses["features"]:
+        feature["properties"]["big_id"] = fields["big_id"][0]
+    underpass_path = work / "multipart-underpasses.geojson"
+    underpass_path.write_text(json.dumps(underpasses), encoding="utf-8")
+
+    for field, (multipart, singleton) in fields.items():
+        base, single_id = (f"{value:.6f}" if isinstance(value, float) else str(value)
+                           for value in (multipart, singleton))
+        expected = {f"{base}-0": multipart, f"{base}-1": multipart, single_id: singleton}
+        args = ("--id-attribute", field, "--no-tiling", data / "ahn5/points.laz", footprints)
+        if field == "big_id":
+            output = work / "multipart-split"
+            run(*args, "--split-cjseq", "--crop-output", "--underpass-source", underpass_path,
+                "--underpass-id-attribute", field, output)
+            features = []
+            for path in output.glob("objects/*/reconstruct/*.city.jsonl"):
+                feature = json.loads(path.read_text(encoding="utf-8"))
+                bid = feature["id"]
+                assert path.name == f"{bid}.city.jsonl"
+                assert (output / "objects" / bid / "crop" / f"{bid}.gpkg").is_file()
+                features.append(feature)
+        else:
+            _, *features = records(run(*args, "-").stdout)
+
+        assert sorted(feature["id"] for feature in features) == sorted(expected)
+        object_ids = set()
+        for feature in features:
+            bid = feature["id"]
+            objects = feature["CityObjects"]
+            assert not object_ids.intersection(objects)
+            object_ids.update(objects)
+            attrs = objects[bid]["attributes"]
+            assert attrs[field] == expected[bid]
+            assert type(attrs[field]) is type(expected[bid])
+            if field == "big_id":
+                assert attrs["rf_has_underpass"] == (bid != single_id)
+
+
 def check_cli(roofer, data, work):
     points = data / "ahn5/points.laz"
     footprints = data / "bag/panden.geojson"
@@ -140,6 +199,8 @@ on_footprint_edge = "op_bag_lijnstuk"
         assert walls and all(isinstance(wall.get("op_bag_lijnstuk"), bool) for wall in walls)
         assert all("rf_on_footprint_edge" not in wall for wall in walls)
 
+    check_multipart_ids(run, data, work)
+
     explicit = run("-c", config, "--cj-translate", "0", "0", "0", "--omit-metadata",
                    "--attribute-rename", "on_footprint_edge", "-")
     rows = records(explicit.stdout)
@@ -150,6 +211,9 @@ on_footprint_edge = "op_bag_lijnstuk"
     empty = records(run("--filter", "1 = 0", points, footprints, "-").stdout)
     assert len(empty) == 1 and empty[0]["transform"]["translate"] == [0, 0, 0]
     assert not run("-c", config, "--omit-metadata", "--filter", "1 = 0").stdout
+    duplicate = run("-c", config, "--yoc-attribute", "identificatie", success=False)
+    assert not duplicate.stdout
+    assert "id-attribute and yoc-attribute must name different columns" in duplicate.stderr
     for option in ("--split-cjseq", "--crop-only", "--crop-output", "--crop-output-all",
                    "--crop-rasters", "--index"):
         rejected = run(option, points, footprints, "-", success=False)

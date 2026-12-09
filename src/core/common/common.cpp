@@ -157,6 +157,10 @@ namespace roofer {
       const std::string& name) const;
   template bool AttributeVecMap::holds_alternative<float>(
       const std::string& name) const;
+  template bool AttributeVecMap::holds_alternative<std::int64_t>(
+      const std::string& name) const;
+  template bool AttributeVecMap::holds_alternative<double>(
+      const std::string& name) const;
   template bool AttributeVecMap::holds_alternative<std::string>(
       const std::string& name) const;
   template bool AttributeVecMap::holds_alternative<arr3f>(
@@ -182,6 +186,10 @@ namespace roofer {
       const std::string& name) const;
   template const veco1f* AttributeVecMap::get_if<float>(
       const std::string& name) const;
+  template const std::vector<std::optional<std::int64_t>>*
+  AttributeVecMap::get_if<std::int64_t>(const std::string& name) const;
+  template const std::vector<std::optional<double>>*
+  AttributeVecMap::get_if<double>(const std::string& name) const;
   template const veco1s* AttributeVecMap::get_if<std::string>(
       const std::string& name) const;
   template const veco3f* AttributeVecMap::get_if<arr3f>(
@@ -204,6 +212,10 @@ namespace roofer {
   template veco1b* AttributeVecMap::get_if<bool>(const std::string& name);
   template veco1i* AttributeVecMap::get_if<int>(const std::string& name);
   template veco1f* AttributeVecMap::get_if<float>(const std::string& name);
+  template std::vector<std::optional<std::int64_t>>*
+  AttributeVecMap::get_if<std::int64_t>(const std::string& name);
+  template std::vector<std::optional<double>>* AttributeVecMap::get_if<double>(
+      const std::string& name);
   template veco1s* AttributeVecMap::get_if<std::string>(
       const std::string& name);
   template veco3f* AttributeVecMap::get_if<arr3f>(const std::string& name);
@@ -220,6 +232,10 @@ namespace roofer {
   template veco1b& AttributeVecMap::insert_vec<bool>(const std::string& name);
   template veco1i& AttributeVecMap::insert_vec<int>(const std::string& name);
   template veco1f& AttributeVecMap::insert_vec<float>(const std::string& name);
+  template std::vector<std::optional<std::int64_t>>&
+  AttributeVecMap::insert_vec<std::int64_t>(const std::string& name);
+  template std::vector<std::optional<double>>&
+  AttributeVecMap::insert_vec<double>(const std::string& name);
   template veco1s& AttributeVecMap::insert_vec<std::string>(
       const std::string& name);
   template veco3f& AttributeVecMap::insert_vec<arr3f>(const std::string& name);
@@ -235,52 +251,36 @@ namespace roofer {
     return attribs_.end();
   };
 
+  static AttributeScalar attribute_at(const AttributeVec& column,
+                                      size_t index) {
+    return std::visit(
+        [index](const auto& values) -> AttributeScalar {
+          const auto& value = values.at(index);
+          if (value) return *value;
+          return std::monostate{};
+        },
+        column);
+  }
+
+  AttributeScalar AttributeVecMap::value_at(const std::string& name,
+                                            size_t index) const {
+    auto column = attribs_.find(name);
+    if (column == attribs_.end()) return std::monostate{};
+    return attribute_at(column->second, index);
+  }
+
+  std::optional<std::string> format_identifier(const AttributeScalar& value) {
+    if (auto id = std::get_if<std::string>(&value)) return *id;
+    if (auto id = std::get_if<int>(&value)) return std::to_string(*id);
+    if (auto id = std::get_if<std::int64_t>(&value)) return std::to_string(*id);
+    if (auto id = std::get_if<float>(&value)) return std::to_string(*id);
+    if (auto id = std::get_if<double>(&value)) return std::to_string(*id);
+    return std::nullopt;
+  }
+
   AttributeMapRow::AttributeMapRow(AttributeVecMap& attribs, size_t index) {
-    for (auto& [name, vec] : attribs.get_attributes()) {
-      if (auto vec_bool = std::get_if<veco1b>(&vec)) {
-        if (vec_bool->at(index).has_value())
-          _attributes[name] = *(*vec_bool)[index];
-        else
-          _attributes[name] = std::monostate();
-      } else if (auto vec_int = std::get_if<veco1i>(&vec)) {
-        if (vec_int->at(index).has_value())
-          _attributes[name] = *(*vec_int)[index];
-        else
-          _attributes[name] = std::monostate();
-      } else if (auto vec_float = std::get_if<veco1f>(&vec)) {
-        if (vec_float->at(index).has_value())
-          _attributes[name] = *(*vec_float)[index];
-        else
-          _attributes[name] = std::monostate();
-      } else if (auto vec_string = std::get_if<veco1s>(&vec)) {
-        if (vec_string->at(index).has_value())
-          _attributes[name] = *(*vec_string)[index];
-        else
-          _attributes[name] = std::monostate();
-      } else if (auto vec_arr3f = std::get_if<veco3f>(&vec)) {
-        if (vec_arr3f->at(index).has_value())
-          _attributes[name] = *(*vec_arr3f)[index];
-        else
-          _attributes[name] = std::monostate();
-      } else if (auto vec_date = std::get_if<veco1D>(&vec)) {
-        if (vec_date->at(index).has_value())
-          _attributes[name] = *(*vec_date)[index];
-        else
-          _attributes[name] = std::monostate();
-      } else if (auto vec_time = std::get_if<veco1T>(&vec)) {
-        if (vec_time->at(index).has_value())
-          _attributes[name] = *(*vec_time)[index];
-        else
-          _attributes[name] = std::monostate();
-      } else if (auto vec_datetime = std::get_if<veco1DT>(&vec)) {
-        if (vec_datetime->at(index).has_value())
-          _attributes[name] = *(*vec_datetime)[index];
-        else
-          _attributes[name] = std::monostate();
-      } else {
-        throw std::runtime_error("Unsupported type for AttributeMapRow.");
-      }
-    }
+    for (const auto& [name, vec] : attribs)
+      _attributes.emplace(name, attribute_at(vec, index));
   }
 
   AttributeMapRow::amrmap::iterator AttributeMapRow::begin() {

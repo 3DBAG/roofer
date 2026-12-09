@@ -47,69 +47,45 @@ namespace roofer::io {
     float base_elevation = 0;
     bool output_fid_ = false;
 
-    void push_attributes(const OGRFeature& poFeature,
-                         AttributeVecMap* attributes,
-                         std::unordered_map<std::string, int>& field_name_map) {
-      for (auto& [name, idx] : field_name_map) {
-        if (auto attr = attributes->get_if<bool>(name)) {
-          if (poFeature.IsFieldNull(idx)) {
-            attr->push_back(std::nullopt);
-          } else {
-            attr->push_back(bool(poFeature.GetFieldAsInteger(name.c_str())));
-          }
+    void push_attributes(
+        const OGRFeature& poFeature, AttributeVecMap* attributes,
+        const std::unordered_map<std::string, int>& field_name_map) {
+      for (const auto& [name, idx] : field_name_map) {
+        if (poFeature.IsFieldNull(idx)) {
+          std::visit([](auto& values) { values.push_back(std::nullopt); },
+                     attributes->get_attributes().at(name));
+        } else if (auto attr = attributes->get_if<bool>(name)) {
+          attr->push_back(bool(poFeature.GetFieldAsInteger(idx)));
         } else if (auto attr = attributes->get_if<int>(name)) {
-          if (poFeature.IsFieldNull(idx)) {
-            attr->push_back(std::nullopt);
-          } else {
-            if (name == "OGR_FID") {
-              attr->push_back(int(poFeature.GetFID()));
-            } else {
-              attr->push_back(int(poFeature.GetFieldAsInteger64(name.c_str())));
-            }
-          }
+          attr->push_back(int(name == "OGR_FID"
+                                  ? poFeature.GetFID()
+                                  : poFeature.GetFieldAsInteger64(idx)));
+        } else if (auto attr = attributes->get_if<std::int64_t>(name)) {
+          attr->push_back(poFeature.GetFieldAsInteger64(idx));
+        } else if (auto attr = attributes->get_if<double>(name)) {
+          attr->push_back(poFeature.GetFieldAsDouble(idx));
         } else if (auto attr = attributes->get_if<float>(name)) {
-          if (poFeature.IsFieldNull(idx)) {
-            attr->push_back(std::nullopt);
-          } else {
-            attr->push_back(float(poFeature.GetFieldAsDouble(name.c_str())));
-          }
+          attr->push_back(float(poFeature.GetFieldAsDouble(idx)));
         } else if (auto attr = attributes->get_if<std::string>(name)) {
-          if (poFeature.IsFieldNull(idx)) {
-            attr->push_back(std::nullopt);
-          } else {
-            attr->push_back(
-                (std::string)poFeature.GetFieldAsString(name.c_str()));
-          }
+          attr->emplace_back(poFeature.GetFieldAsString(idx));
         } else if (auto attr = attributes->get_if<Date>(name)) {
-          if (poFeature.IsFieldNull(idx)) {
-            attr->push_back(std::nullopt);
-          } else {
-            DateTime t;
-            poFeature.GetFieldAsDateTime(field_name_map[name], &t.date.year,
-                                         &t.date.month, &t.date.day, nullptr,
-                                         nullptr, &t.time.second, nullptr);
-            attr->push_back(t.date);
-          }
+          Date date;
+          poFeature.GetFieldAsDateTime(idx, &date.year, &date.month, &date.day,
+                                       nullptr, nullptr,
+                                       static_cast<float*>(nullptr), nullptr);
+          attr->push_back(date);
         } else if (auto attr = attributes->get_if<Time>(name)) {
-          if (poFeature.IsFieldNull(idx)) {
-            attr->push_back(std::nullopt);
-          } else {
-            Time time;
-            poFeature.GetFieldAsDateTime(field_name_map[name], nullptr, nullptr,
-                                         nullptr, &time.hour, &time.minute,
-                                         &time.second, &time.timeZone);
-            attr->push_back(time);
-          }
+          Time time;
+          poFeature.GetFieldAsDateTime(idx, nullptr, nullptr, nullptr,
+                                       &time.hour, &time.minute, &time.second,
+                                       &time.timeZone);
+          attr->push_back(time);
         } else if (auto attr = attributes->get_if<DateTime>(name)) {
-          if (poFeature.IsFieldNull(idx)) {
-            attr->push_back(std::nullopt);
-          } else {
-            DateTime t;
-            poFeature.GetFieldAsDateTime(
-                field_name_map[name], &t.date.year, &t.date.month, &t.date.day,
-                &t.time.hour, &t.time.minute, &t.time.second, &t.time.timeZone);
-            attr->push_back(t);
-          }
+          DateTime t;
+          poFeature.GetFieldAsDateTime(
+              idx, &t.date.year, &t.date.month, &t.date.day, &t.time.hour,
+              &t.time.minute, &t.time.second, &t.time.timeZone);
+          attr->push_back(t);
         }
       }
     }
@@ -303,7 +279,8 @@ namespace roofer::io {
     }
 
     void for_each_polygon(
-        const std::function<void(const OGRFeature&, OGRPolygon*)>& visit) {
+        const std::function<void(const OGRFeature&, OGRPolygon*)>& visit,
+        std::vector<PolygonPart>* parts = nullptr) {
       if (!poLayer)
         throw rooferException("[VectorReaderOGR] Layer is not open");
       if (!std::isfinite(polygon_snap_threshold) || polygon_snap_threshold < 0)
@@ -327,12 +304,16 @@ namespace roofer::io {
                   arr3d{centroid.getX(), centroid.getY(), centroid.getZ()}))
             continue;
         }
+        size_t emitted = 0;
+        auto emit = [&](OGRPolygon* polygon) {
+          visit(*feature, polygon);
+          ++emitted;
+        };
         auto add = [&](OGRPolygon* polygon,
                        std::optional<size_t> part = std::nullopt) {
           if (polygon->IsEmpty()) return;
           if (polygon_snap_threshold == 0) {
-            if (!should_skip_polygon(polygon, *feature, part))
-              visit(*feature, polygon);
+            if (!should_skip_polygon(polygon, *feature, part)) emit(polygon);
             return;
           }
           auto read = [](const OGRLinearRing* ring) {
@@ -378,7 +359,7 @@ namespace roofer::io {
             }
             output.push_back(std::move(result));
           }
-          for (const auto& result : output) visit(*feature, result.get());
+          for (const auto& result : output) emit(result.get());
         };
         const auto type = wkbFlatten(geometry->getGeometryType());
         if (type == wkbPolygon)
@@ -393,6 +374,16 @@ namespace roofer::io {
               feature->GetFID());
         } else
           throw rooferException("[VectorReaderOGR] Unsupported geometry type");
+
+        if (parts && emitted) {
+          std::optional<std::string> source_id;
+          int field = feature->GetFieldIndex(identifier_attribute.c_str());
+          if (field >= 0 && feature->IsFieldSetAndNotNull(field))
+            source_id = feature->GetFieldAsString(field);
+          for (size_t i = 0; i < emitted; ++i)
+            parts->push_back(
+                {source_id, emitted > 1 ? std::optional(i) : std::nullopt});
+        }
       }
     }
 
@@ -478,7 +469,8 @@ namespace roofer::io {
     }
 
     void readPolygons(std::vector<LinearRing>& polygons,
-                      AttributeVecMap* attributes) override {
+                      AttributeVecMap* attributes,
+                      std::vector<PolygonPart>* parts) override {
       auto& logger = logger::Logger::get_logger();
 
       // logger.info("Layer '{}' total feature count: {}", poLayer->GetName(),
@@ -510,13 +502,16 @@ namespace roofer::io {
           auto field_def = layer_def->GetFieldDefn(i);
           auto t = field_def->GetType();
           auto field_name = (std::string)field_def->GetNameRef();
-          field_name_map[field_name] = i;
           if ((t == OFTInteger) && (field_def->GetSubType() == OFSTBoolean)) {
             attributes->insert_vec<bool>(field_name);
+          } else if (field_name == identifier_attribute && t == OFTInteger64) {
+            attributes->insert_vec<std::int64_t>(field_name);
           } else if (t == OFTInteger || t == OFTInteger64) {
             attributes->insert_vec<int>(field_name);
           } else if (t == OFTString) {
             attributes->insert_vec<std::string>(field_name);
+          } else if (field_name == identifier_attribute && t == OFTReal) {
+            attributes->insert_vec<double>(field_name);
           } else if (t == OFTReal) {
             attributes->insert_vec<float>(field_name);
           } else if (t == OFTDate) {
@@ -525,14 +520,20 @@ namespace roofer::io {
             attributes->insert_vec<Time>(field_name);
           } else if (t == OFTDateTime) {
             attributes->insert_vec<DateTime>(field_name);
+          } else {
+            continue;
           }
+          field_name_map[field_name] = i;
         }
       }
 
-      for_each_polygon([&](const OGRFeature& feature, OGRPolygon* polygon) {
-        read_polygon(polygon, polygons);
-        if (attributes) push_attributes(feature, attributes, field_name_map);
-      });
+      for_each_polygon(
+          [&](const OGRFeature& feature, OGRPolygon* polygon) {
+            read_polygon(polygon, polygons);
+            if (attributes)
+              push_attributes(feature, attributes, field_name_map);
+          },
+          parts);
     }
   };
 

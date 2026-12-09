@@ -490,8 +490,9 @@ int main(int argc, const char* argv[]) {
                       building_tile.id);
         } else {
           for (auto& building : building_tile.buildings) {
-            auto input = underpass_index.find(building.id);
-            if (input == underpass_index.end() || !building.h_ground) continue;
+            if (!building.source_id || !building.h_ground) continue;
+            auto input = underpass_index.find(*building.source_id);
+            if (input == underpass_index.end()) continue;
             for (const auto& feature : input->second) {
               building.underpasses.push_back(feature.localize(
                   *building_tile.proj_helper->data_offset, *building.h_ground,

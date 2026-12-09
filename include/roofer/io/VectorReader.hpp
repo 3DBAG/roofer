@@ -41,6 +41,11 @@ namespace roofer::io {
     AttributeMapRow attributes;
   };
 
+  struct PolygonPart {
+    std::optional<std::string> source_id;
+    std::optional<size_t> index;  // Present when a source feature splits.
+  };
+
   struct VectorReaderInterface {
     roofer::misc::projHelperInterface& pjHelper;
     std::optional<roofer::TBox<double>> region_of_interest;
@@ -49,6 +54,8 @@ namespace roofer::io {
     int layer_id = 0;
     std::string layer_name = "";
     std::string attribute_filter = "";
+    // Keep full numeric precision for this field in the local polygon output.
+    std::string identifier_attribute;
     bool skip_invalid_polygons = false;
     // Input coordinate units; zero preserves the original input path.
     double polygon_snap_threshold = 0;
@@ -67,8 +74,10 @@ namespace roofer::io {
 
     virtual void get_crs(roofer::io::SpatialReferenceSystemInterface* srs) = 0;
 
+    // If requested, append one part record per emitted polygon.
     virtual void readPolygons(std::vector<LinearRing>&,
-                              AttributeVecMap* attributes = nullptr) = 0;
+                              AttributeVecMap* attributes = nullptr,
+                              std::vector<PolygonPart>* parts = nullptr) = 0;
 
     // Original-coordinate alternative to the local float LinearRing output.
     // Text fields also accept numeric source fields without narrowing their

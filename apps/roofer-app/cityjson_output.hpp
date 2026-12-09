@@ -36,7 +36,6 @@ inline auto make_cityjson_writer(roofer::misc::projHelperInterface& projection,
                                  const RooferConfig& cfg,
                                  const roofer::arr3d& translate) {
   auto writer = roofer::io::createCityJsonWriter(projection);
-  writer->identifier_attribute = cfg.id_attribute;
   writer->on_footprint_edge_attribute = cfg.a_on_footprint_edge;
   writer->translate_x_ = translate[0];
   writer->translate_y_ = translate[1];
@@ -154,7 +153,10 @@ inline void write_building(roofer::io::CityJsonWriterInterface& writer,
   if (building.h_ground.has_value()) {
     building.footprint.set_z(*building.h_ground);
   }
-  writer.write_feature(out, building.footprint, ms12, ms13, ms22, attrow);
+  writer.write_feature(out, building.footprint, ms12, ms13, ms22, attrow,
+                       building.source_id
+                           ? std::optional<std::string_view>(building.id)
+                           : std::nullopt);
 }
 
 inline void stream_completed_buildings(

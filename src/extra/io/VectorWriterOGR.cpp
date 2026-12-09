@@ -36,13 +36,6 @@ namespace roofer::io {
   class VectorWriterOGR : public VectorWriterInterface {
     GDALDatasetUniquePtr poDS;
 
-    inline void create_field(OGRLayer* layer, const std::string& name,
-                             OGRFieldType field_type) {
-      OGRFieldDefn oField(name.c_str(), field_type);
-      if (layer->CreateField(&oField) != OGRERR_NONE) {
-        throw(rooferException("Creating field failed"));
-      }
-    }
     /// Find and replace a substring with another substring
     inline std::string find_and_replace(std::string str, std::string from,
                                         std::string to) {
@@ -180,10 +173,6 @@ namespace roofer::io {
       // bool supports_list_attributes = gdaldriver != "ESRI Shapefile" &&
       // gdaldriver != "FileGDB";
 
-      auto total_size = polygons.size();
-      auto write_size = end - begin;
-      // spdlog::info("creating {} geometry features", write_size);
-
       if (layer == nullptr) {
         if (srs->is_valid()) {
           OGRSpatialReference oSRS;
@@ -196,57 +185,34 @@ namespace roofer::io {
         }
         // oSRS.SetAxisMappingStrategy(OAMS_AUTHORITY_COMPLIANT);
 
-        // Create GDAL feature attributes
-        for (auto& [name, vecvar] : attributes.get_attributes()) {
-          // spdlog::info("Field {} has a size of {}", name, vec.size());
-
-          if (auto vec = attributes.get_if<bool>(name)) {
-            OGRFieldDefn oField(name.c_str(), OFTInteger);
-            oField.SetSubType(OFSTBoolean);
-            if (layer->CreateField(&oField) != OGRERR_NONE) {
-              throw(rooferException("Creating field failed"));
-            }
-            // if (total_size != vec->size()) throw(rooferException("Number of
-            // attributes not equal to number of geometries [field name =" +
-            // name + "]"));
-            attr_id_map[name] = fcnt++;
-          } else if (auto vec = attributes.get_if<float>(name)) {
-            create_field(layer, name, OFTReal);
-            // if (total_size != vec->size()) throw(rooferException("Number of
-            // attributes not equal to number of geometries [field name =" +
-            // name + "]"));
-            attr_id_map[name] = fcnt++;
-          } else if (auto vec = attributes.get_if<int>(name)) {
-            create_field(layer, name, OFTInteger64);
-            // if (total_size != vec->size()) throw(rooferException("Number of
-            // attributes not equal to number of geometries [field name =" +
-            // name + "]"));
-            attr_id_map[name] = fcnt++;
-          } else if (auto vec = attributes.get_if<std::string>(name)) {
-            create_field(layer, name, OFTString);
-            // if (total_size != vec->size()) throw(rooferException("Number of
-            // attributes not equal to number of geometries [field name =" +
-            // name + "]"));
-            attr_id_map[name] = fcnt++;
-          } else if (auto vec = attributes.get_if<Date>(name)) {
-            create_field(layer, name, OFTDate);
-            // if (total_size != vec->size()) throw(rooferException("Number of
-            // attributes not equal to number of geometries [field name =" +
-            // name + "]"));
-            attr_id_map[name] = fcnt++;
-          } else if (auto vec = attributes.get_if<Time>(name)) {
-            create_field(layer, name, OFTTime);
-            // if (total_size != vec->size()) throw(rooferException("Number of
-            // attributes not equal to number of geometries [field name =" +
-            // name + "]"));
-            attr_id_map[name] = fcnt++;
-          } else if (auto vec = attributes.get_if<DateTime>(name)) {
-            create_field(layer, name, OFTDateTime);
-            // if (total_size != vec->size()) throw(rooferException("Number of
-            // attributes not equal to number of geometries [field name =" +
-            // name + "]"));
-            attr_id_map[name] = fcnt++;
+        for (const auto& [name, values] : attributes) {
+          const bool boolean = std::holds_alternative<veco1b>(values);
+          OGRFieldType type;
+          if (boolean) {
+            type = OFTInteger;
+          } else if (attributes.get_if<float>(name) ||
+                     attributes.get_if<double>(name)) {
+            type = OFTReal;
+          } else if (attributes.get_if<int>(name) ||
+                     attributes.get_if<std::int64_t>(name)) {
+            type = OFTInteger64;
+          } else if (attributes.get_if<std::string>(name)) {
+            type = OFTString;
+          } else if (attributes.get_if<Date>(name)) {
+            type = OFTDate;
+          } else if (attributes.get_if<Time>(name)) {
+            type = OFTTime;
+          } else if (attributes.get_if<DateTime>(name)) {
+            type = OFTDateTime;
+          } else {
+            continue;
           }
+          OGRFieldDefn field(name.c_str(), type);
+          if (boolean) field.SetSubType(OFSTBoolean);
+          if (layer->CreateField(&field) != OGRERR_NONE) {
+            throw rooferException("Creating field failed");
+          }
+          attr_id_map[name] = fcnt++;
         }
       } else {
         // Fields already exist, so we need to map the poly_input("attributes")
@@ -254,12 +220,6 @@ namespace roofer::io {
         // But: what if layer has a different set of attributes?
         fcnt = layer->GetLayerDefn()->GetFieldCount();
         for (auto& [name, vec] : attributes.get_attributes()) {
-          // spdlog::info("Field {} has a size of {}", name, vec.size());
-          // if (total_size != vec.size()) {
-          //   throw(rooferException("Number of attributes not equal to number
-          //   of geometries [field name =" + name + "]"));
-          // }
-          // attr_id_map[geoflow attribute name] = gdal field index
           for (int i = 0; i < fcnt; i++) {
             auto fdef = layer->GetLayerDefn()->GetFieldDefn(i);
             if (strcmp(fdef->GetNameRef(), name.c_str()) == 0)
@@ -282,62 +242,31 @@ namespace roofer::io {
         // create a vec of features for the case where we write multiple feature
         // rows (building with multiple parts)
         std::vector<OGRFeature*> poFeatures;
-        // Add the attributes to the feature
-        for (auto& [name, varvec] : attributes.get_attributes()) {
-          // if (!term->get_data_vec()[i].has_value()) continue;
-
-          if (auto vec = attributes.get_if<bool>(name)) {
-            if ((*vec)[i].has_value()) {
-              poFeature->SetField(attr_id_map[name], (*vec)[i].value());
-            } else {
-              poFeature->SetFieldNull(attr_id_map[name]);
-            }
-          } else if (auto vec = attributes.get_if<float>(name)) {
-            if ((*vec)[i].has_value()) {
-              poFeature->SetField(attr_id_map[name], (*vec)[i].value());
-            } else {
-              poFeature->SetFieldNull(attr_id_map[name]);
-            }
-          } else if (auto vec = attributes.get_if<int>(name)) {
-            if ((*vec)[i].has_value()) {
-              poFeature->SetField(attr_id_map[name], (*vec)[i].value());
-            } else {
-              poFeature->SetFieldNull(attr_id_map[name]);
-            }
-          } else if (auto vec = attributes.get_if<std::string>(name)) {
-            if ((*vec)[i].has_value()) {
-              poFeature->SetField(attr_id_map[name], (*vec)[i].value().c_str());
-            } else {
-              poFeature->SetFieldNull(attr_id_map[name]);
-            }
-          } else if (auto vec = attributes.get_if<Date>(name)) {
-            if ((*vec)[i].has_value()) {
-              poFeature->SetField(attr_id_map[name], (*vec)[i].value().year,
-                                  (*vec)[i].value().month,
-                                  (*vec)[i].value().day);
-            } else {
-              poFeature->SetFieldNull(attr_id_map[name]);
-            }
-          } else if (auto vec = attributes.get_if<Time>(name)) {
-            if ((*vec)[i].has_value()) {
-              poFeature->SetField(
-                  attr_id_map[name], 0, 0, 0, (*vec)[i].value().hour,
-                  (*vec)[i].value().minute, (*vec)[i].value().second,
-                  (*vec)[i].value().timeZone);
-            } else {
-              poFeature->SetFieldNull(attr_id_map[name]);
-            }
-          } else if (auto vec = attributes.get_if<DateTime>(name)) {
-            if ((*vec)[i].has_value()) {
-              poFeature->SetField(
-                  attr_id_map[name], (*vec)[i].value().date.year,
-                  (*vec)[i].value().date.month, (*vec)[i].value().date.day,
-                  (*vec)[i].value().time.hour, (*vec)[i].value().time.minute,
-                  (*vec)[i].value().time.second,
-                  (*vec)[i].value().time.timeZone);
-            } else {
-              poFeature->SetFieldNull(attr_id_map[name]);
-            }
+        for (const auto& [name, field] : attr_id_map) {
+          const auto value = attributes.value_at(name, i);
+          if (std::holds_alternative<std::monostate>(value)) {
+            poFeature->SetFieldNull(field);
+          } else if (auto val = std::get_if<bool>(&value)) {
+            poFeature->SetField(field, *val);
+          } else if (auto val = std::get_if<int>(&value)) {
+            poFeature->SetField(field, *val);
+          } else if (auto val = std::get_if<std::int64_t>(&value)) {
+            poFeature->SetField(field, static_cast<GIntBig>(*val));
+          } else if (auto val = std::get_if<float>(&value)) {
+            poFeature->SetField(field, *val);
+          } else if (auto val = std::get_if<double>(&value)) {
+            poFeature->SetField(field, *val);
+          } else if (auto val = std::get_if<std::string>(&value)) {
+            poFeature->SetField(field, val->c_str());
+          } else if (auto date = std::get_if<Date>(&value)) {
+            poFeature->SetField(field, date->year, date->month, date->day);
+          } else if (auto time = std::get_if<Time>(&value)) {
+            poFeature->SetField(field, 0, 0, 0, time->hour, time->minute,
+                                time->second, time->timeZone);
+          } else if (auto dt = std::get_if<DateTime>(&value)) {
+            poFeature->SetField(field, dt->date.year, dt->date.month,
+                                dt->date.day, dt->time.hour, dt->time.minute,
+                                dt->time.second, dt->time.timeZone);
           }
         }
 

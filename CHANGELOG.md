@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Skip 3D reconstruction when a building has no ground elevation.
 - Leave roof statistics empty when plane detection finds no roof plane points. LoD 1.1 reports its raster-based 70th percentile when available.
+- Append part indices to building IDs when a footprint produces multiple polygons, preserving the original ID attribute.
 
 ## [1.1.0-beta.2] - 2026-11-27
 

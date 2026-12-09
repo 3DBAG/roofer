@@ -236,8 +236,7 @@ namespace roofer::io {
         const LinearRing& footprint, const MeshMap* multisolid_lod12,
         const MeshMap* multisolid_lod13, const MeshMap* multisolid_lod22,
         const AttributeMapRow& attributes, nlohmann::json& outputJSON,
-        std::vector<arr3d>& vertex_vec, std::string& identifier_attribute,
-        std::string building_id) {
+        std::vector<arr3d>& vertex_vec, const std::string& b_id) {
       std::map<arr3d, size_t> vertex_map;
       std::set<arr3d> vertex_set;
       size_t bp_counter = 0;
@@ -249,23 +248,11 @@ namespace roofer::io {
 
       {
         auto building = nlohmann::json::object();
-        auto b_id = building_id;
         building["type"] = "Building";
 
         // Building atributes
         // bool id_from_attr = false;
         building["attributes"] = attributes2json(attributes);
-        for (const auto& [name, val] : attributes) {
-          if (name == identifier_attribute) {
-            if (auto val = attributes.get_if<float>(name)) {
-              b_id = std::to_string(*val);
-            } else if (auto val = attributes.get_if<int>(name)) {
-              b_id = std::to_string(*val);
-            } else if (auto val = attributes.get_if<std::string>(name)) {
-              b_id = *val;
-            }
-          }
-        }
 
         // footprint geometry
         auto fp_geometry = nlohmann::json::object();
@@ -457,27 +444,28 @@ namespace roofer::io {
                        const MeshMap* multisolid_lod12,
                        const MeshMap* multisolid_lod13,
                        const MeshMap* multisolid_lod22,
-                       const AttributeMapRow attributes) override {
+                       const AttributeMapRow attributes,
+                       std::optional<std::string_view> id) override {
       nlohmann::json outputJSON;
 
       outputJSON["type"] = "CityJSONFeature";
       outputJSON["CityObjects"] = nlohmann::json::object();
 
+      ++written_features_count;
+      std::optional<std::string> attribute_id;
+      if (!id && !identifier_attribute.empty()) {
+        auto attribute = attributes._attributes.find(identifier_attribute);
+        if (attribute != attributes.end())
+          attribute_id = format_identifier(attribute->second);
+      }
+      const auto building_id =
+          id ? std::string(*id)
+             : attribute_id.value_or(std::to_string(written_features_count));
+      outputJSON["id"] = building_id;
       std::vector<arr3d> vertex_vec;
       write_cityobject(footprint, multisolid_lod12, multisolid_lod13,
                        multisolid_lod22, attributes, outputJSON, vertex_vec,
-                       identifier_attribute,
-                       std::to_string(++written_features_count));
-
-      // The main Building is the parent object.
-      // Bit of a hack. Ideally we would know exactly which ID we set,
-      // instead of just iterating. But it is assumed that in case of writing to
-      // CityJSONFeature there is only one parent CityObject.
-      for (auto& el : outputJSON["CityObjects"].items()) {
-        if (!el.value().contains(std::string("parents"))) {
-          outputJSON["id"] = el.key();
-        }
-      };
+                       building_id);
 
       outputJSON["vertices"] = quantize_vertices(vertex_vec);
 

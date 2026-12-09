@@ -142,8 +142,14 @@ TEST_CASE(
   }
   std::vector<roofer::LinearRing> polygons;
   roofer::AttributeVecMap attrs;
-  reader->readPolygons(polygons, &attrs);
+  std::vector<roofer::io::PolygonPart> parts;
+  reader->readPolygons(polygons, &attrs, &parts);
   REQUIRE(polygons.size() == 4);
+  REQUIRE(parts.size() == 4);
+  CHECK_FALSE(parts[0].index);
+  CHECK_FALSE(parts[1].index);
+  CHECK(parts[2].index == 0);
+  CHECK(parts[3].index == 1);
   auto ids = attrs.get_if<std::string>("id");
   REQUIRE(ids);
   REQUIRE(ids->size() == 4);
