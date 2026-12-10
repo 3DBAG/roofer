@@ -114,11 +114,11 @@ FetchContent_MakeAvailable(wippolder)
 
 The `tests/README.md` contains the detailed test data description.
 
-The `tests/config/*-wippolder.toml` configuration files refer to the input data directory, relative to the `tests` directory.
+The `tests/config/roofer-wippolder.toml` configuration refers to the input data directory relative to `tests`.
 
 ```toml
-[input.footprint]
-path = "data/wippolder/wippolder.gpkg"
+[input]
+polygon-source = "data/wippolder/wippolder.gpkg"
 ```
 
 Finally, tests use the configuration file , e.g. the test that runs `roofer` with the `wippolder` input, uses `roofer-wippolder.toml`.
