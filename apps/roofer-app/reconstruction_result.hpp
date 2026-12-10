@@ -46,6 +46,7 @@ struct BuildingObject {
   std::string id;
   std::optional<std::string> source_id;
   std::vector<roofer::Underpass> underpasses;
+  roofer::SegmentCollection external_lines;
   float z_offset = 0;
 
   std::unordered_map<int, roofer::Mesh> multisolids_lod12;
