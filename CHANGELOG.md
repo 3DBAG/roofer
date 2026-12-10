@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Skip 3D reconstruction when a building has no ground elevation.
 - Leave roof statistics empty when plane detection finds no roof plane points. LoD 1.1 reports its raster-based 70th percentile when available.
 - Append part indices to building IDs when a footprint produces multiple polygons, preserving the original ID attribute.
-- Take the tile minimum ground elevation, used as `h_ground` for buildings without nearby ground points or terrain grid values, from the lowest ground point instead of the lowest point of any class. Tiles without ground points still use the lowest point.
+- Use the lowest ground point for the tile-level elevation fallback. Use the lowest point in tiles without ground points.
 
 ## [1.1.0-beta.2] - 2026-11-27
 
