@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -279,8 +280,59 @@ output-directory = "-"
     assert result.returncode != 0 and b"Failed to stream CityJSON" in result.stderr
 
 
+def check_no_geometry(roofer, work):
+    # Ground points under an 8 m by 4 m footprint and a flat roof 3 m up along its last metre.
+    # The footprint stays one face and the arrangement optimiser labels it as ground.
+    origin, scale = (85000.0, 445000.0), 0.001
+    points = [(x / 2 + 0.25, y / 2 + 0.25, 0.0, 2) for x in range(16) for y in range(8)]
+    points += [(x / 4 + 0.125, y / 4 + 3.125, 3.0, 6) for x in range(32) for y in range(4)]
+    xs, ys, zs = (sorted(p[axis] for p in points) for axis in range(3))
+    # A LAS 1.2 file with point format 0: a 227 byte header, then 20 bytes per point.
+    las = struct.pack("<4sHH16sBB32s32sHHHIIBHI5I3d3d6d", b"LASF", 0, 0, b"", 1, 2, b"", b"",
+                      0, 0, 227, 227, 0, 0, 20, len(points), len(points), 0, 0, 0, 0,
+                      scale, scale, scale, *origin, 0.0, origin[0] + xs[-1], origin[0] + xs[0],
+                      origin[1] + ys[-1], origin[1] + ys[0], zs[-1], zs[0])
+    for x, y, z, classification in points:
+        las += struct.pack("<3iHBBbBH", round(x / scale), round(y / scale), round(z / scale),
+                           0, 9, classification, 0, 0, 0)
+    (work / "canopy.las").write_bytes(las)
+    x0, y0 = origin
+    ring = [[x0, y0], [x0 + 8, y0], [x0 + 8, y0 + 4], [x0, y0 + 4], [x0, y0]]
+    (work / "canopy.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"id": "canopy"},
+         "geometry": {"type": "Polygon", "coordinates": [ring]}}]}), encoding="utf-8")
+    config = work / "canopy.toml"
+    config.write_text('''[input]
+polygon-source = "canopy.geojson"
+id-attribute = "id"
+srs = "EPSG:28992"
+[[input.pointclouds]]
+name = "canopy"
+source = ["canopy.las"]
+[reconstruction]
+lod12 = true
+lod13 = true
+lod22 = true
+[output]
+output-directory = "-"
+''')
+    result = subprocess.run([roofer, "-c", config], cwd=work, capture_output=True,
+                            encoding="utf-8", timeout=30)
+    assert result.returncode == 0, result.stderr
+    _, feature = records(result.stdout)
+    # Only the Building itself: no BuildingPart with geometry.
+    assert list(feature["CityObjects"]) == ["canopy"]
+    attributes = feature["CityObjects"]["canopy"]["attributes"]
+    assert attributes["rf_roof_planes"] == 1, attributes
+    assert attributes["rf_extrusion_mode"] == "skip", attributes
+    for lod in ("12", "13", "22"):
+        assert attributes[f"rf_rmse_lod{lod}"] is None, attributes
+        assert attributes[f"rf_volume_lod{lod}"] is None, attributes
+
+
 if __name__ == "__main__":
     executable, fixture, input_dir = map(Path, sys.argv[1:])
     check_live_delivery(fixture)
     with tempfile.TemporaryDirectory() as tmp:
         check_cli(executable, input_dir, Path(tmp))
+        check_no_geometry(executable, Path(tmp))
