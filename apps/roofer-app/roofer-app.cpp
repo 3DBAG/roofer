@@ -425,6 +425,8 @@ int main(int argc, const char* argv[]) {
   std::condition_variable sorted_pending;
 
   bool file_output_failed = false;
+  // Tiles left out of the output because crop_tile threw
+  size_t failed_crops_cnt = 0;
 
   // Counters for tracing
   std::atomic<size_t> cropped_tiles_cnt = 0;
@@ -522,9 +524,11 @@ int main(int argc, const char* argv[]) {
           cropped_pending.notify_one();
         }
       } catch (const std::exception& e) {
+        ++failed_crops_cnt;
         logger.error("[cropper] Failed to crop tile {}. {}", building_tile.id,
                      e.what());
       } catch (...) {
+        ++failed_crops_cnt;
         logger.error("[cropper] Failed to crop tile {}. Unknown exception.",
                      building_tile.id);
       }
@@ -742,5 +746,11 @@ int main(int argc, const char* argv[]) {
         "not empty, it still contains {} items",
         cropped_tiles.size());
   }
-  return stream_failed || file_output_failed ? EXIT_FAILURE : EXIT_SUCCESS;
+  if (failed_crops_cnt > 0) {
+    logger.error("Failed to crop {} of {} tiles", failed_crops_cnt,
+                 initial_tiles_count);
+  }
+  return stream_failed || file_output_failed || failed_crops_cnt > 0
+             ? EXIT_FAILURE
+             : EXIT_SUCCESS;
 }

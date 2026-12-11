@@ -268,6 +268,45 @@ output-directory = "-"
             if not force_lod11:
                 assert attributes["rf_roof_type"] == "no points"
 
+    # A terrain attribute the footprints lack fails each tile crop, but the run still finishes.
+    def terrain_config(name, polygons, strategy):
+        path = work / name
+        path.write_text(f'''[input]
+polygon-source = {json.dumps(str(polygons))}
+id-attribute = "identificatie"
+h-terrain-attribute = "no_such_attribute"
+[[input.pointclouds]]
+name = "AHN5"
+source = [{json.dumps(str(points))}]
+force_lod11 = true
+[output]
+tiling = true
+tilesize = [30, 30]
+[reconstruction]
+h-terrain-strategy = "{strategy}"
+''')
+        return path
+
+    no_terrain = run("-c", terrain_config("user.toml", footprints, "user"), work / "user",
+                     success=False)
+    assert "[cropper] Failed to crop tile" in no_terrain.stderr
+    assert "Failed to crop 4 of 6 tiles" in no_terrain.stderr
+    assert "[serializer] Finished serialization: wrote 0 buildings" in no_terrain.stdout
+
+    # Only the first tile fails: its footprint lies outside the point cloud and has no
+    # ground elevation. The tiles after it must not see its per-tile data.
+    moved = json.loads(footprints.read_text(encoding="utf-8"))
+    first = moved["features"][0]
+    first.pop("bbox", None)
+    first["geometry"]["coordinates"] = [
+        [[x - 200, y] for x, y in ring] for ring in first["geometry"]["coordinates"]]
+    outside = work / "first-outside.geojson"
+    outside.write_text(json.dumps(moved), encoding="utf-8")
+    one_failed = run("-c", terrain_config("buffer-user.toml", outside, "buffer_user"),
+                     work / "buffer-user", success=False)
+    assert "Failed to crop 1 of " in one_failed.stderr
+    assert "[serializer] Finished serialization: wrote 3 buildings" in one_failed.stdout
+
     # Close the read end before the header to avoid a race with a fast producer.
     # An inherited, ignored SIGPIPE also exercises the write-error path on Unix.
     reader, writer = os.pipe()
