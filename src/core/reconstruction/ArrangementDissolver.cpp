@@ -19,6 +19,9 @@
 // Author(s):
 // Ravi Peters
 
+#include <algorithm>
+#include <cmath>
+
 #include <roofer/reconstruction/ArrangementBase.hpp>
 #include <roofer/reconstruction/ArrangementDissolver.hpp>
 
@@ -72,13 +75,74 @@ namespace roofer::reconstruction {
       return false;
     }
 
+    bool has_roof_plane(const FaceInfo& data) {
+      return data.segid != 0 && data.plane.c() != 0;
+    }
+
+    enum class ElevationPass { step_edges, final_stats };
+
+    void compute_elevations(Arrangement_2& arrangement,
+                            const RasterTools::Raster& heightfield,
+                            const ElevationProvider& terrain,
+                            ElevationPass pass) {
+      CGAL::Arr_naive_point_location<Arrangement_2> location(arrangement);
+      const auto valid = [&](float z) {
+        return std::isfinite(z) && z != heightfield.noDataVal_;
+      };
+      for (auto face : arrangement.face_handles()) {
+        auto& data = face->data();
+        if (!data.in_footprint || face->is_unbounded()) continue;
+        LinearRing polygon;
+        arrangementface_to_polygon(face, polygon);
+        const auto pixels = heightfield.rasterise_polygon(polygon, true);
+        std::vector<float> heights;
+        heights.reserve(pixels.size());
+        for (const auto& p : pixels)
+          if (valid(p[2])) heights.push_back(p[2]);
+
+        const auto measured = heights.size();
+        data.data_coverage =
+            pixels.empty() ? 0 : float(measured) / pixels.size();
+        // Step merges are weighted by raster area. Final counts report
+        // observations.
+        data.pixel_count =
+            pass == ElevationPass::step_edges ? pixels.size() : measured;
+
+        if (measured == 0) {
+          // Sample the plane inside the face when the raster has no
+          // observations.
+          const auto point =
+              arr_face_interior_point(face, location)
+                  .value_or(face->outer_ccb()->source()->point());
+          const float z = has_roof_plane(data) ? plane_height(data.plane, point)
+                                               : heightfield.noDataVal_;
+          heights.push_back(valid(z) ? z : terrain.get(point));
+        } else if (pass == ElevationPass::step_edges &&
+                   measured < pixels.size() && has_roof_plane(data)) {
+          for (const auto& p : pixels) {
+            if (valid(p[2])) continue;
+            const float z = plane_height(data.plane, Point_2(p[0], p[1]));
+            if (valid(z)) heights.push_back(z);
+          }
+        }
+
+        std::sort(heights.begin(), heights.end());
+        const auto last = float(heights.size() - 1);
+        data.elevation_50p = heights[std::floor(0.5 * last)];
+        data.elevation_70p = heights[std::floor(0.7 * last)];
+        data.elevation_97p = heights[std::floor(0.97 * last)];
+        data.elevation_min = heights.front();
+        data.elevation_max = heights.back();
+      }
+    }
+
     void clip_roof_faces_to_terrain(
         Arrangement_2& arrangement,
         const ElevationProvider& elevation_provider) {
       std::vector<Segment_2> intersections;
       for (auto face : arrangement.face_handles()) {
         if (face->is_unbounded() || !face->data().in_footprint ||
-            face->data().segid == 0) {
+            !has_roof_plane(face->data())) {
           continue;
         }
         auto face_intersections = elevation_provider.get_intersections(
@@ -97,7 +161,7 @@ namespace roofer::reconstruction {
       std::vector<std::pair<Face_handle, bool>> ground_faces;
       for (auto face : arrangement.face_handles()) {
         if (face->is_unbounded() || !face->data().in_footprint ||
-            face->data().segid == 0) {
+            !has_roof_plane(face->data())) {
           continue;
         }
         auto sample = arr_face_interior_point(face, location);
@@ -132,51 +196,8 @@ namespace roofer::reconstruction {
       }
 
       if (cfg.dissolve_step_edges) {
-        // compute elevations so we can do perform the generalisation lod2.2 ->
-        // lod1.3
-        for (auto face : arr.face_handles()) {
-          if (face->data().in_footprint) {
-            LinearRing polygon;
-            arrangementface_to_polygon(face, polygon);
-
-            auto height_points = heightfield.rasterise_polygon(polygon, true);
-            size_t datasize = height_points.size(), data_cnt = 0;
-            if (datasize ==
-                0) {  // polygon was too small to yield any pixels/height_points
-              auto& pz = polygon[0][2];
-              face->data().elevation_50p = pz;
-              face->data().elevation_70p = pz;
-              face->data().elevation_97p = pz;
-              face->data().elevation_min = pz;
-              face->data().elevation_max = pz;
-              face->data().data_coverage = 0;
-            } else {
-              auto& plane = face->data().plane;
-              // fall back to elevation based on the plane of this face. This is
-              // more reliable in case the data_coverage is limited
-              for (auto& p : height_points) {
-                if (p[2] != heightfield.noDataVal_)
-                  data_cnt++;
-                else
-                  p[2] = -plane.a() / plane.c() * p[0] -
-                         plane.b() / plane.c() * p[1] - plane.d() / plane.c();
-              }
-              std::sort(height_points.begin(), height_points.end(),
-                        [](auto& p1, auto& p2) { return p1[2] < p2[2]; });
-              int elevation_id = std::floor(0.5 * float(datasize - 1));
-              face->data().elevation_50p = height_points[elevation_id][2];
-              elevation_id = std::floor(0.7 * float(datasize - 1));
-              face->data().elevation_70p = height_points[elevation_id][2];
-              elevation_id = std::floor(0.97 * float(datasize - 1));
-              face->data().elevation_97p = height_points[elevation_id][2];
-              face->data().elevation_min = height_points[0][2];
-              face->data().elevation_max = height_points[datasize - 1][2];
-              face->data().data_coverage = float(data_cnt) / float(datasize);
-            }
-            face->data().pixel_count = datasize;
-          }
-        }
-
+        compute_elevations(arr, heightfield, elevation_provider,
+                           ElevationPass::step_edges);
         Face_merge_observer obs(arr);
         arr_dissolve_step_edges(arr, cfg.step_height_threshold);
       }
@@ -204,77 +225,8 @@ namespace roofer::reconstruction {
           }
       }
 
-      // compute final data_area and elevation stats for each face
-      std::vector<float> all_elevations;
-      for (auto face : arr.face_handles()) {
-        if (face->data().in_footprint) {
-          LinearRing polygon;
-          arrangementface_to_polygon(face, polygon);
-
-          auto height_points = heightfield.rasterise_polygon(polygon, true);
-          size_t data_cnt = 0;
-          bool skip_face = height_points.size() == 0;
-          {
-            // auto& plane = face->data().plane;
-            // compute elevations based on the assigned plane on this face
-            std::vector<arr3f*> pts;
-            if (!skip_face) {
-              for (auto& p : height_points) {
-                if (p[2] != heightfield.noDataVal_) {
-                  data_cnt++;
-                  pts.push_back(&p);
-                  all_elevations.push_back(p[2]);
-                };
-              }
-            }
-            if (data_cnt == 0) {
-              auto& pz = polygon[0][2];
-              face->data().elevation_50p = heightfield.noDataVal_;
-              face->data().elevation_70p = heightfield.noDataVal_;
-              face->data().elevation_97p = heightfield.noDataVal_;
-              face->data().elevation_min = heightfield.noDataVal_;
-              face->data().elevation_max = heightfield.noDataVal_;
-              face->data().data_coverage = 0;
-            } else {
-              std::sort(pts.begin(), pts.end(),
-                        [](auto& p1, auto& p2) { return (*p1)[2] < (*p2)[2]; });
-              size_t datasize = pts.size();
-              int elevation_id = std::floor(0.5 * float(datasize - 1));
-              face->data().elevation_50p = (*(pts[elevation_id]))[2];
-              elevation_id = std::floor(0.7 * float(datasize - 1));
-              face->data().elevation_70p = (*(pts[elevation_id]))[2];
-              elevation_id = std::floor(0.97 * float(datasize - 1));
-              face->data().elevation_97p = (*(pts[elevation_id]))[2];
-              face->data().elevation_min = (*(pts[0]))[2];
-              face->data().elevation_max = (*(pts[datasize - 1]))[2];
-              face->data().data_coverage =
-                  float(data_cnt) / float(height_points.size());
-            }
-            face->data().pixel_count = data_cnt;
-          }
-        }
-      }
-
-      // compute golbal height statistics
-      // if (all_elevations.size()==0) {
-      //   output("global_elevation_50p").set_from_any(std::any());
-      //   output("global_elevation_70p").set_from_any(std::any());
-      //   output("global_elevation_97p").set_from_any(std::any());
-      //   output("global_elevation_min").set_from_any(std::any());
-      //   output("global_elevation_max").set_from_any(std::any());
-      // } else {
-      //   std::sort(all_elevations.begin(), all_elevations.end());
-      //   size_t last_id = all_elevations.size()-1;
-      //   int elevation_id = std::floor(0.5*float(last_id));
-      //   output("global_elevation_50p").set(all_elevations[elevation_id]);
-      //   elevation_id = std::floor(0.7*float(last_id));
-      //   output("global_elevation_70p").set(all_elevations[elevation_id]);
-      //   elevation_id = std::floor(0.99*float(last_id));
-      //   output("global_elevation_97p").set(all_elevations[elevation_id]);
-      //   output("global_elevation_min").set(all_elevations[0]);
-      //   output("global_elevation_max").set(all_elevations[last_id]);
-      // }
-      // output("arrangement").set(arr);
+      compute_elevations(arr, heightfield, elevation_provider,
+                         ElevationPass::final_stats);
     }
 
     void compute(Arrangement_2& arr, const RasterTools::Raster& heightfield,
