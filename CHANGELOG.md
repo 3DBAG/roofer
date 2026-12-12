@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Leave roof statistics empty when plane detection finds no roof plane points. LoD 1.1 reports its raster-based 70th percentile when available.
 - Append part indices to building IDs when a footprint produces multiple polygons, preserving the original ID attribute.
 - Use the lowest ground point for the tile-level elevation fallback. Use the lowest point in tiles without ground points.
+- Use plane-derived elevations for LoD 1.3 roof faces without valid raster samples, preventing invalid elevation values that could result in CityJSON serialization failures.
 
 ## [1.1.0-beta.2] - 2026-11-27
 
