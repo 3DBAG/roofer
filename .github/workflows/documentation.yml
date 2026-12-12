@@ -6,8 +6,18 @@ on:
       - "main"
     tags:
       - "v*"
+    paths:
+      - "**"
+      - "!**.md"
+      - "README.md"
+      - "docs/**.md"
   pull_request:
     branches: ["main"]
+    paths:
+      - "**"
+      - "!**.md"
+      - "README.md"
+      - "docs/**.md"
   workflow_dispatch:
     inputs:
       deploy_target:
